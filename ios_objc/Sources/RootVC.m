@@ -475,8 +475,15 @@
         [rule.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
         [rule.heightAnchor constraintEqualToConstant:1],
 
+        // 第一行：自动下单
+        [l3.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [l3.topAnchor constraintEqualToAnchor:rule.bottomAnchor constant:16],
+        [_autoSwitch.centerYAnchor constraintEqualToAnchor:l3.centerYAnchor],
+        [_autoSwitch.leadingAnchor constraintEqualToAnchor:l3.trailingAnchor constant:10],
+
+        // 第二行：库存阈值 + 间隔（与上一行拉开 20pt）
         [l1.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
-        [l1.topAnchor constraintEqualToAnchor:rule.bottomAnchor constant:14],
+        [l1.topAnchor constraintEqualToAnchor:l3.bottomAnchor constant:20],
         [_thrField.centerYAnchor constraintEqualToAnchor:l1.centerYAnchor],
         [_thrField.leadingAnchor constraintEqualToAnchor:l1.trailingAnchor constant:8],
 
@@ -485,14 +492,10 @@
         [_ivField.centerYAnchor constraintEqualToAnchor:l1.centerYAnchor],
         [_ivField.leadingAnchor constraintEqualToAnchor:l2.trailingAnchor constant:8],
 
-        [l3.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
-        [l3.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:16],
-        [_autoSwitch.centerYAnchor constraintEqualToAnchor:l3.centerYAnchor],
-        [_autoSwitch.leadingAnchor constraintEqualToAnchor:l3.trailingAnchor constant:10],
-
+        // 设定定时（与上一行拉开 26pt）
         [schedBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
-        [schedBtn.topAnchor constraintEqualToAnchor:l3.bottomAnchor constant:16],
-        [schedBtn.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-18],
+        [schedBtn.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:26],
+        [schedBtn.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-20],
 
         [schedLabel.centerYAnchor constraintEqualToAnchor:schedBtn.centerYAnchor],
         [schedLabel.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
