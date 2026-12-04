@@ -151,23 +151,45 @@ static NSString *const kUA = @"Mozilla/5.0 (iPhone; CPU iPhone OS 16_2 like Mac 
     }];
 }
 
+- (void)audiences:(void (^)(NSArray *, NSError *))done {
+    [self request:@"/cyy_gatewayapi/user/buyer/v3/user_audiences"
+           method:@"GET" params:@{@"length": @"50", @"offset": @"0"} body:nil
+       completion:^(id json, NSInteger code, NSString *raw, NSError *err) {
+        if (err) { done(nil, err); return; }
+        id d = [json isKindOfClass:[NSDictionary class]] ? json[@"data"] : nil;
+        done([d isKindOfClass:[NSArray class]] ? d : @[], nil);
+    }];
+}
+
 - (void)createOrder:(NSString *)showId session:(NSString *)sessionId sku:(NSString *)skuId
-              price:(double)price qty:(NSInteger)qty audience:(NSString *)audId
+              price:(double)price audiences:(NSArray *)audIds
          completion:(void (^)(NSInteger, NSString *))done {
     NSString *p = [NSString stringWithFormat:@"%.2f", price];
+
+    // 每个观演人一张票；未选观演人则一张游客票
+    NSMutableArray *ticketItems = [NSMutableArray array];
+    if (audIds.count == 0) {
+        [ticketItems addObject:@{@"id": @"", @"groupId": @"default", @"audienceId": @""}];
+    } else {
+        for (NSString *aid in audIds) {
+            [ticketItems addObject:@{@"id": @"", @"groupId": @"default", @"audienceId": aid ?: @""}];
+        }
+    }
+    NSInteger qty = (NSInteger)ticketItems.count;
+    NSString *total = [NSString stringWithFormat:@"%.2f", price * qty];
+
     NSDictionary *body = @{
         @"src": @"weixin_mini", @"merchantId": GW_MERCHANT, @"ver": GW_VER, @"appId": GW_APPID,
         @"addressParam": @{},
         @"locationParam": @{@"locationCityId": GW_CITY, @"bsCityId": GW_CITY},
-        @"paymentParam": @{@"totalAmount": p, @"payAmount": p},
+        @"paymentParam": @{@"totalAmount": total, @"payAmount": total},
         @"priceItemParams": @[@{@"applyTickets": @[], @"priceItemName": @"票款总额",
-                                @"priceItemVal": p, @"priceItemType": @"TICKET_FEE",
+                                @"priceItemVal": total, @"priceItemType": @"TICKET_FEE",
                                 @"priceItemSpecies": @"SEAT_PLAN", @"direction": @"INCREASE",
-                                @"priceDisplay": [NSString stringWithFormat:@"¥%.0f", price]}],
+                                @"priceDisplay": [NSString stringWithFormat:@"¥%.0f", price * qty]}],
         @"orders": @[@{@"items": @[@{@"sku": @{@"skuId": skuId, @"skuType": @"SINGLE",
                                               @"ticketPrice": p, @"qty": @(qty),
-                                              @"ticketItems": @[@{@"id": @"", @"groupId": @"default",
-                                                                 @"audienceId": audId ?: @""}]},
+                                              @"ticketItems": ticketItems},
                                     @"spu": @{@"showId": showId, @"sessionId": sessionId,
                                               @"promotionVersionHash": @"EMPTY_PROMOTION_HASH",
                                               @"addPromoVersionHash": @"EMPTY_PROMOTION_HASH"},

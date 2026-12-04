@@ -21,20 +21,21 @@ extern NSString *const GW_VER;
 - (void)saveAuth;
 - (BOOL)importCurl:(NSString *)text;
 
-// 通用请求
 - (void)request:(NSString *)path
          method:(NSString *)method
          params:(NSDictionary *)params
            body:(NSDictionary *)body
      completion:(void (^)(id json, NSInteger code, NSString *raw, NSError *err))done;
 
-// 业务
 - (void)search:(NSString *)kw completion:(void (^)(NSArray *items, NSError *err))done;
 - (void)sessions:(NSString *)showId completion:(void (^)(NSArray *items, NSError *err))done;
 - (void)seatPlans:(NSString *)showId session:(NSString *)sessionId
        completion:(void (^)(NSArray *items, NSError *err))done;
+- (void)audiences:(void (^)(NSArray *items, NSError *err))done;
+
+// 下单：audIds 为空则按游客单张下单；否则每个观演人一张票
 - (void)createOrder:(NSString *)showId session:(NSString *)sessionId sku:(NSString *)skuId
-              price:(double)price qty:(NSInteger)qty audience:(NSString *)audId
+              price:(double)price audiences:(NSArray *)audIds
          completion:(void (^)(NSInteger code, NSString *raw))done;
 
 @end
