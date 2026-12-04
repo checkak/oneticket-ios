@@ -258,6 +258,16 @@ document.querySelectorAll('.tabs div').forEach(d=>d.onclick=()=>{
   });
 });
 renderAuth();
+// 支持 ?t=<token>&c=<cookie> 一键登录
+(function(){
+  const u=new URLSearchParams(location.search);
+  const t=u.get('t'), c=u.get('c');
+  if(t){ AUTH.token=decodeURIComponent(t); if(c) AUTH.cookie=decodeURIComponent(c);
+    localStorage.setItem('auth',JSON.stringify(AUTH)); renderAuth();
+    log('已通过链接参数完成登录');
+    history.replaceState({},'','location.pathname');
+  }
+})();
 </script>
 </body>
 </html>
