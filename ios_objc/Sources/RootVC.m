@@ -49,6 +49,7 @@
     NSString *_sessionSaleText;   // 票档右侧红字：开抢时间
     NSString *_sessionShortText;  // 票档行中间的演出时间
     UIButton *_sessionBtn;        // 场次下拉
+    NSString *_selectedPlanId;    // 当前选中的票档
     NSLayoutConstraint *_headLeadNarrow, *_headTrailNarrow, *_metaLeadNarrow, *_metaTrailNarrow;
     NSLayoutConstraint *_headLeadWide, *_headTrailWide, *_metaLeadWide, *_metaTrailWide;
     BOOL _submitting;                // 是否有提交在飞行中
@@ -619,6 +620,10 @@
         NSDictionary *d = _shows[ip.row];
         cell.textLabel.attributedText = nil;
         cell.textLabel.text = d[@"showName"];
+        cell.backgroundColor = [UIColor clearColor];
+        cell.contentView.backgroundColor = [UIColor clearColor];
+        UIView *hideBar = [cell.contentView viewWithTag:1001];
+        if (hideBar) hideBar.hidden = YES;
         self->_sessionBtn.hidden = YES;
         id vo = d[@"minOriginalPriceVO"];
         NSString *price = [vo isKindOfClass:[NSDictionary class]] ? vo[@"yuanNum"] : @"";
@@ -650,6 +655,27 @@
         cell.textLabel.numberOfLines = 1;
         cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · ¥%@", d[@"seatPlanId"] ?: @"", d[@"originalPrice"] ?: @""];
 
+        // ---- 选中态：浅灰底 + 左侧黑竖条 ----
+        BOOL sel = (_selectedPlanId.length && [d[@"seatPlanId"] isEqualToString:_selectedPlanId]);
+        cell.backgroundColor = sel ? [Theme chip] : [UIColor clearColor];
+        cell.contentView.backgroundColor = sel ? [Theme chip] : [UIColor clearColor];
+        UIView *bar = [cell.contentView viewWithTag:1001];
+        if (!bar) {
+            bar = [[UIView alloc] init];
+            bar.tag = 1001;
+            bar.translatesAutoresizingMaskIntoConstraints = NO;
+            bar.backgroundColor = [Theme ink];
+            bar.layer.cornerRadius = 1.5;
+            [cell.contentView addSubview:bar];
+            [NSLayoutConstraint activateConstraints:@[
+                [bar.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:2],
+                [bar.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+                [bar.widthAnchor constraintEqualToConstant:3],
+                [bar.heightAnchor constraintEqualToConstant:34],
+            ]];
+        }
+        bar.hidden = !sel;
+
         // 右侧红字：开抢时间（黑框位置）
         UILabel *tag = [cell.contentView viewWithTag:999];
         if (!tag) {
@@ -676,7 +702,9 @@
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     if (_tableMode == 1) {
         NSDictionary *d = _plans[ip.row];
+        _selectedPlanId = d[@"seatPlanId"];
         [self log:@"选中 %@ ¥%@", d[@"seatPlanName"], d[@"originalPrice"]];
+        [tv reloadData];      // 立刻刷出选中态
         return;
     }
     NSDictionary *d = _shows[ip.row];
@@ -725,6 +753,7 @@
     _sessionId = s[@"bizShowSessionId"];
     _sessionName = s[@"sessionName"];
     _sessionSaleText = nil;
+    _selectedPlanId = nil;                      // 换场次后清掉旧选中
     _sessionShortText = [self shortTime:_sessionName];
     if (_sessionName.length) {
         [_sessionBtn setTitle:[NSString stringWithFormat:@"%@ ▾", _sessionShortText ?: _sessionName]
@@ -1136,12 +1165,15 @@
 // 日志按操作类型着色（深色底上的淡彩，不用黑/暗色）
 // 0 常规 → 92% 白 ｜ 1 成功 → sage ｜ 2 警示 → sand ｜ 3 操作 → mist ｜ 4 错误 → lavender
 - (NSInteger)logKindOf:(NSString *)s {
-    // 下单结果最优先：红色高亮
-    if ([s containsString:@"下单成功"] || [s containsString:@"请立刻去"] || [s containsString:@"下单失败"]) return 5;
+    // 关键状态（红）：下单结果 / 选中票档 / 观演人拉取结果 / Token 未加载
+    if ([s containsString:@"下单成功"] || [s containsString:@"请立刻去"] || [s containsString:@"下单失败"]
+        || [s containsString:@"选中"] || [s containsString:@"观演人 "] || [s containsString:@"Token 未加载"]
+        || [s containsString:@"开抢时间"]) return 5;
     if ([s containsString:@"失败"] || [s containsString:@"错误"] || [s containsString:@"0 位"]
         || [s containsString:@"业务码"] || [s containsString:@"被拦"] || [s containsString:@"invalid"]
         || [s containsString:@"Invalid"] || [s containsString:@"未加载"]) return 2;
-    if ([s containsString:@"成功"] || [s containsString:@"已选"] || [s containsString:@"观演人 "]
+    if ([s containsString:@"Token 已加载"]) return 1;
+    if ([s containsString:@"成功"] || [s containsString:@"已选"]
         || [s containsString:@"已设定"] || [s containsString:@"已启动"] || [s containsString:@"已加载"]
         || [s containsString:@"已停止"] || [s containsString:@"已复制"] || [s containsString:@"已撤销"]) return 1;
     if ([s containsString:@"搜索"] || [s containsString:@"加载"] || [s containsString:@"场次"]
