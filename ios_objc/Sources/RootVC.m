@@ -91,7 +91,7 @@
     _kw = [[UITextField alloc] init];
     _kw.placeholder = @"搜索演出 / 艺人";
     _kw.text = @"音乐会";
-    _kw.borderStyle = UITextFieldBorderStyleRoundedRect;
+    _kw.borderStyle = UITextBorderStyleRoundedRect;
     _kw.font = [UIFont systemFontOfSize:14];
     _kw.delegate = self;
     _kw.returnKeyType = UIReturnKeySearch;
@@ -243,7 +243,7 @@
 - (UITextField *)miniField:(NSString *)v width:(CGFloat)w {
     UITextField *f = [[UITextField alloc] init];
     f.text = v;
-    f.borderStyle = UITextFieldBorderStyleRoundedRect;
+    f.borderStyle = UITextBorderStyleRoundedRect;
     f.font = [UIFont systemFontOfSize:12];
     f.keyboardType = UIKeyboardTypeNumberPad;
     [f.widthAnchor constraintEqualToConstant:w].active = YES;
