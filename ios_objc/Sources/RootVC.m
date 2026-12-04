@@ -1,29 +1,41 @@
 //
-//  RootVC.m —— 电脑复刻版布局（单屏）：顶部按钮行 / 搜索 / 演出表 / 场次 / 票档表 / 观演人 / 参数 / 日志
+//  RootVC.m —— Basalt Period 风格重构版（V1.4）
+//  保留全部功能：搜索 / 网页登录 / 粘贴 / 导出 token / 场次 / 票档 / 观演人 / 监控 / 定时 / 自动下单 / 日志
 //
 #import "RootVC.h"
 #import "API.h"
 #import "LoginWebVC.h"
 #import "ScheduleVC.h"
 #import "WebBridge.h"
+#import "Theme.h"
 
 @interface RootVC () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate> {
     UIScrollView *_scroll;
     UIStackView *_stack;
-    UILabel *_hint;
+    UIView *_slab;             // 玄武岩任务板
+    UILabel *_slabHead;        // 演出名
+    UILabel *_slabMeta;        // 场次/票档/观演人
+    UILabel *_slabStock;       // 可购数量
+    UIButton *_slabBtn;        // 启动/停止
+
     UITextField *_kw;
-    UITableView *_showTable;
-    UILabel *_sessionLabel;
-    UITableView *_planTable;
+    UIButton *_searchBtn;
+
+    UITableView *_table;       // 演出 / 票档 共用
+    NSInteger _tableMode;      // 0=演出 1=票档
+    UILabel *_listHead;
+    UILabel *_listCount;
+
     UIStackView *_audRow;
     UITextField *_thrField;
     UITextField *_ivField;
     UISwitch *_autoSwitch;
+    UILabel *_schedLabel;
+
+    UIView *_logCard;
     UITextView *_log;
-    NSArray *_shows;
-    NSArray *_sessions;
-    NSArray *_plans;
-    NSArray *_audiences;
+
+    NSArray *_shows, *_sessions, *_plans, *_audiences;
     NSMutableSet *_pickedAud;
     NSString *_showId, *_showName, *_sessionId, *_sessionName;
     NSInteger _threshold, _intervalMs;
@@ -38,285 +50,507 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"壹票达助手";
-    self.view.backgroundColor = [UIColor whiteColor];
+    self.title = @"壹票达";
+    self.view.backgroundColor = [Theme paper];
     _shows = @[]; _sessions = @[]; _plans = @[]; _audiences = @[];
     _pickedAud = [NSMutableSet set]; _logs = [NSMutableArray array]; _fired = [NSMutableSet set];
-    _threshold = 1; _intervalMs = 1000;
+    _threshold = 1; _intervalMs = 1000; _tableMode = 0;
 
     [[WebBridge shared] attachTo:self.view];
 
-    // ---------- 顶部按钮行 ----------
-    UIScrollView *bar = [[UIScrollView alloc] init];
-    bar.translatesAutoresizingMaskIntoConstraints = NO;
-    bar.showsHorizontalScrollIndicator = NO;
-    bar.backgroundColor = [UIColor colorWithWhite:0.96 alpha:1];
-    [self.view addSubview:bar];
-
-    UIStackView *barStack = [[UIStackView alloc] init];
-    barStack.translatesAutoresizingMaskIntoConstraints = NO;
-    barStack.axis = UILayoutConstraintAxisHorizontal;
-    barStack.spacing = 4;
-    barStack.alignment = UIStackViewAlignmentCenter;
-    [bar addSubview:barStack];
-
-    NSArray *titles = @[@"搜索", @"登录", @"监控", @"停止", @"观演人", @"定时", @"清空"];
-    for (NSInteger i = 0; i < titles.count; i++) {
-        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-        [b setTitle:titles[i] forState:UIControlStateNormal];
-        b.titleLabel.font = [UIFont systemFontOfSize:13];
-        b.tag = i;
-        [b addTarget:self action:@selector(onBarButton:) forControlEvents:UIControlEventTouchUpInside];
-        b.contentEdgeInsets = UIEdgeInsetsMake(6, 10, 6, 10);
-        [b.heightAnchor constraintEqualToConstant:34].active = YES;
-        [b.widthAnchor constraintGreaterThanOrEqualToConstant:52].active = YES;
-        [barStack addArrangedSubview:b];
-    }
-
-    // ---------- 中部滚动区 ----------
     _scroll = [[UIScrollView alloc] init];
     _scroll.translatesAutoresizingMaskIntoConstraints = NO;
     _scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    _scroll.alwaysBounceVertical = YES;
     [self.view addSubview:_scroll];
 
     _stack = [[UIStackView alloc] init];
     _stack.translatesAutoresizingMaskIntoConstraints = NO;
     _stack.axis = UILayoutConstraintAxisVertical;
-    _stack.spacing = 6;
-    _stack.alignment = UIStackViewAlignmentFill;
+    _stack.spacing = [Theme cardGap];
     [_scroll addSubview:_stack];
 
-    // 搜索行
-    UIStackView *searchRow = [self hStack];
-    _kw = [[UITextField alloc] init];
-    _kw.placeholder = @"搜索演出 / 艺人";
-    _kw.text = @"音乐会";
-    _kw.borderStyle = UITextBorderStyleRoundedRect;
-    _kw.font = [UIFont systemFontOfSize:14];
-    _kw.delegate = self;
-    _kw.returnKeyType = UIReturnKeySearch;
-    _kw.translatesAutoresizingMaskIntoConstraints = NO;
-    [_kw.heightAnchor constraintEqualToConstant:34].active = YES;
-    UIButton *goBtn = [self smallButton:@"搜索" action:@selector(doSearch)];
-    [searchRow addArrangedSubview:_kw];
-    [searchRow addArrangedSubview:goBtn];
-    [goBtn.widthAnchor constraintEqualToConstant:56].active = YES;
-    [_stack addArrangedSubview:searchRow];
+    [self buildTop];
+    [self buildSlab];
+    [self buildSearchCard];
+    [self buildListCard];
+    [self buildAudienceCard];
+    [self buildParamCard];
+    [self buildLogCard];
 
-    // 演出列表
-    _showTable = [self makeTable:1 height:150];
-    [_stack addArrangedSubview:[self caption:@"演出（点行加载 - 显示全部）"]];
-    [_stack addArrangedSubview:_showTable];
-
-    // 场次行
-    UIStackView *sessRow = [self hStack];
-    _sessionLabel = [[UILabel alloc] init];
-    _sessionLabel.font = [UIFont systemFontOfSize:13];
-    _sessionLabel.text = @"场次：未选择";
-    _sessionLabel.numberOfLines = 1;
-    UIButton *sessBtn = [self smallButton:@"切换场次" action:@selector(pickSession)];
-    [sessRow addArrangedSubview:_sessionLabel];
-    [sessRow addArrangedSubview:sessBtn];
-    [sessBtn.widthAnchor constraintEqualToConstant:76].active = YES;
-    [_stack addArrangedSubview:sessRow];
-
-    // 票档列表
-    _planTable = [self makeTable:2 height:170];
-    [_stack addArrangedSubview:[self caption:@"票档 / 可购数量"]];
-    [_stack addArrangedSubview:_planTable];
-
-    // 观演人
-    [_stack addArrangedSubview:[self caption:@"观演人（点名字切换）"]];
-    _audRow = [self hStack];
-    _audRow.alignment = UIStackViewAlignmentLeading;
-    _audRow.distribution = UIStackViewDistributionFillProportionally;
-    [_stack addArrangedSubview:_audRow];
-
-    // 参数行
-    UIStackView *paramRow = [self hStack];
-    UILabel *l1 = [self miniLabel:@"阈值"];
-    _thrField = [self miniField:@"1" width:38];
-    UILabel *l2 = [self miniLabel:@"间隔ms"];
-    _ivField = [self miniField:@"1000" width:62];
-    _autoSwitch = [[UISwitch alloc] init];
-    _autoSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
-    UILabel *l3 = [self miniLabel:@"自动下单"];
-    [paramRow addArrangedSubview:l1];
-    [paramRow addArrangedSubview:_thrField];
-    [paramRow addArrangedSubview:l2];
-    [paramRow addArrangedSubview:_ivField];
-    [paramRow addArrangedSubview:l3];
-    [paramRow addArrangedSubview:_autoSwitch];
-    [_stack addArrangedSubview:paramRow];
-
-    // 启动按钮
-    UIButton *runBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    runBtn.backgroundColor = [UIColor colorWithRed:0.18 green:0.62 blue:0.28 alpha:1];
-    [runBtn setTitle:@"▶ 启动监控" forState:UIControlStateNormal];
-    [runBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    runBtn.titleLabel.font = [UIFont boldSystemFontOfSize:15];
-    runBtn.layer.cornerRadius = 8;
-    runBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    [runBtn.heightAnchor constraintEqualToConstant:40].active = YES;
-    [runBtn addTarget:self action:@selector(toggleMonitor) forControlEvents:UIControlEventTouchUpInside];
-    [_stack addArrangedSubview:runBtn];
-
-    // ---------- 日志 ----------
-    _log = [[UITextView alloc] init];
-    _log.translatesAutoresizingMaskIntoConstraints = NO;
-    _log.editable = NO;
-    _log.font = [UIFont fontWithName:@"Menlo" size:9];
-    _log.backgroundColor = [UIColor colorWithWhite:0.08 alpha:1];
-    _log.textColor = [UIColor colorWithRed:0.2 green:1 blue:0.3 alpha:1];
-    [self.view addSubview:_log];
-
-    _hint = [[UILabel alloc] init];
-    _hint.translatesAutoresizingMaskIntoConstraints = NO;
-    _hint.font = [UIFont systemFontOfSize:11];
-    _hint.textColor = [UIColor grayColor];
-    _hint.text = @"未选演出";
-    [self.view addSubview:_hint];
-
-    // ---------- 约束 ----------
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [bar.topAnchor constraintEqualToAnchor:safe.topAnchor],
-        [bar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [bar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [bar.heightAnchor constraintEqualToConstant:40],
+        [_scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [_scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [_scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
 
-        [barStack.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor constant:8],
-        [barStack.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor constant:-8],
-        [barStack.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
-        [barStack.heightAnchor constraintEqualToConstant:34],
-
-        [_hint.topAnchor constraintEqualToAnchor:bar.bottomAnchor constant:2],
-        [_hint.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
-        [_hint.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
-        [_hint.heightAnchor constraintEqualToConstant:16],
-
-        [_scroll.topAnchor constraintEqualToAnchor:_hint.bottomAnchor constant:2],
-        [_scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:8],
-        [_scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-8],
-        [_scroll.bottomAnchor constraintEqualToAnchor:_log.topAnchor constant:-4],
-
-        [_stack.topAnchor constraintEqualToAnchor:_scroll.topAnchor],
-        [_stack.leadingAnchor constraintEqualToAnchor:_scroll.leadingAnchor],
-        [_stack.trailingAnchor constraintEqualToAnchor:_scroll.trailingAnchor],
-        [_stack.bottomAnchor constraintEqualToAnchor:_scroll.bottomAnchor],
-        [_stack.widthAnchor constraintEqualToAnchor:_scroll.widthAnchor],
-
-        [_log.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [_log.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [_log.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-        [_log.heightAnchor constraintEqualToConstant:210],
+        [_stack.topAnchor constraintEqualToAnchor:_scroll.topAnchor constant:4],
+        [_stack.leadingAnchor constraintEqualToAnchor:_scroll.leadingAnchor constant:[Theme pageMargin]],
+        [_stack.trailingAnchor constraintEqualToAnchor:_scroll.trailingAnchor constant:-[Theme pageMargin]],
+        [_stack.bottomAnchor constraintEqualToAnchor:_scroll.bottomAnchor constant:-24],
+        [_stack.widthAnchor constraintEqualToAnchor:_scroll.widthAnchor constant:-2 * [Theme pageMargin]],
     ]];
 
-    [self log:@"Token %@  v1.1", [API shared].token.length ? @"已加载 ✅" : @"未加载 ❌"];
-    [self log:@"网关 %@", GW_HOST];
+    [self log:@"壹票达助手 v1.4  Token %@", [API shared].token.length ? @"已加载" : @"未加载"];
 }
 
-#pragma mark - 小工具
-- (UIStackView *)hStack {
-    UIStackView *s = [[UIStackView alloc] init];
-    s.axis = UILayoutConstraintAxisHorizontal;
-    s.spacing = 6;
-    s.alignment = UIStackViewAlignmentCenter;
-    return s;
-}
-
-- (UILabel *)caption:(NSString *)t {
-    UILabel *l = [[UILabel alloc] init];
-    l.text = t;
-    l.font = [UIFont boldSystemFontOfSize:11];
-    l.textColor = [UIColor darkGrayColor];
-    return l;
-}
-
-- (UILabel *)miniLabel:(NSString *)t {
-    UILabel *l = [[UILabel alloc] init];
-    l.text = t;
-    l.font = [UIFont systemFontOfSize:12];
-    return l;
-}
-
-- (UITextField *)miniField:(NSString *)v width:(CGFloat)w {
-    UITextField *f = [[UITextField alloc] init];
-    f.text = v;
-    f.borderStyle = UITextBorderStyleRoundedRect;
-    f.font = [UIFont systemFontOfSize:12];
-    f.keyboardType = UIKeyboardTypeNumberPad;
-    [f.widthAnchor constraintEqualToConstant:w].active = YES;
-    [f.heightAnchor constraintEqualToConstant:28].active = YES;
-    return f;
-}
-
-- (UIButton *)smallButton:(NSString *)t action:(SEL)a {
-    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-    [b setTitle:t forState:UIControlStateNormal];
-    b.titleLabel.font = [UIFont systemFontOfSize:13];
-    b.backgroundColor = [UIColor colorWithRed:0.91 green:0.27 blue:0.12 alpha:1];
-    [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    b.layer.cornerRadius = 6;
-    b.translatesAutoresizingMaskIntoConstraints = NO;
-    [b.heightAnchor constraintEqualToConstant:34].active = YES;
-    [b addTarget:self action:a forControlEvents:UIControlEventTouchUpInside];
-    return b;
-}
-
-- (UITableView *)makeTable:(NSInteger)tag height:(CGFloat)h {
-    UITableView *t = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
-    t.tag = tag;
-    t.dataSource = self;
-    t.delegate = self;
-    t.rowHeight = 38;
-    t.translatesAutoresizingMaskIntoConstraints = NO;
-    [t.heightAnchor constraintEqualToConstant:h].active = YES;
-    t.layer.borderColor = [UIColor colorWithWhite:0.9 alpha:1].CGColor;
-    t.layer.borderWidth = 1;
-    t.layer.cornerRadius = 6;
-    return t;
-}
-
-#pragma mark - 日志
-- (void)log:(NSString *)fmt, ... {
-    va_list ap; va_start(ap, fmt);
-    NSString *s = [[NSString alloc] initWithFormat:fmt arguments:ap];
-    va_end(ap);
-    NSDateFormatter *f = [[NSDateFormatter alloc] init];
-    f.dateFormat = @"HH:mm:ss";
-    [_logs addObject:[NSString stringWithFormat:@"[%@] %@", [f stringFromDate:[NSDate date]], s]];
-    if (_logs.count > 300) [_logs removeObjectAtIndex:0];
-    _log.text = [_logs componentsJoinedByString:@"\n"];
-    if (_log.text.length) [_log scrollRangeToVisible:NSMakeRange(_log.text.length - 1, 1)];
-}
-
-- (NSString *)fmtTime:(NSDate *)d {
-    NSDateFormatter *f = [[NSDateFormatter alloc] init];
-    f.dateFormat = @"HH:mm:ss";
-    return [f stringFromDate:d];
-}
-
-- (void)refreshHint {
-    NSString *aud = _pickedAud.count ? [NSString stringWithFormat:@" · 观演人 %lu", (unsigned long)_pickedAud.count] : @"";
-    NSString *tm = _fireDate ? [NSString stringWithFormat:@" · 定时 %@", [self fmtTime:_fireDate]] : @"";
-    _hint.text = [NSString stringWithFormat:@"%@%@%@", _showName ?: @"未选演出", aud, tm];
-}
-
-#pragma mark - 顶部按钮
-- (void)onBarButton:(UIButton *)b {
-    switch (b.tag) {
-        case 0: [self doSearch]; break;
-        case 1: [self askLogin]; break;
-        case 2: [self startMonitor]; break;
-        case 3: [self stopMonitor]; break;
-        case 4: [self reloadAudiences]; break;
-        case 5: [self askSchedule]; break;
-        default: [_logs removeAllObjects]; _log.text = @""; break;
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (_slab) {
+        for (CALayer *l in _slab.layer.sublayers) {
+            if ([l.name isEqualToString:@"basalt"]) l.frame = _slab.bounds;
+        }
+    }
+    if (_logCard) {
+        for (CALayer *l in _logCard.layer.sublayers) {
+            if ([l.name isEqualToString:@"basalt"]) l.frame = _logCard.bounds;
+        }
     }
 }
 
-#pragma mark - 搜索
+#pragma mark - 顶部
+- (void)buildTop {
+    UIView *top = [[UIView alloc] init];
+    [top.heightAnchor constraintEqualToConstant:78].active = YES;
+
+    UILabel *title = [[UILabel alloc] init];
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    title.text = @"今日监控。";
+    title.font = [Theme display];
+    title.textColor = [Theme ink];
+    [top addSubview:title];
+
+    UIButton *loginBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    loginBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [loginBtn setTitle:@"登录" forState:UIControlStateNormal];
+    [Theme styleCapsuleOutline:loginBtn];
+    [loginBtn addTarget:self action:@selector(askLogin) forControlEvents:UIControlEventTouchUpInside];
+    [top addSubview:loginBtn];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [title.leadingAnchor constraintEqualToAnchor:top.leadingAnchor constant:4],
+        [title.bottomAnchor constraintEqualToAnchor:top.bottomAnchor constant:-6],
+        [loginBtn.trailingAnchor constraintEqualToAnchor:top.trailingAnchor constant:-4],
+        [loginBtn.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
+    ]];
+    [_stack addArrangedSubview:top];
+}
+
+#pragma mark - 玄武岩任务板
+- (void)buildSlab {
+    _slab = [[UIView alloc] init];
+    _slab.translatesAutoresizingMaskIntoConstraints = NO;
+    [Theme addBasaltGradient:_slab];
+    [_stack addArrangedSubview:_slab];
+
+    UILabel *eyebrow = [[UILabel alloc] init];
+    eyebrow.translatesAutoresizingMaskIntoConstraints = NO;
+    eyebrow.text = @"当前任务";
+    eyebrow.font = [Theme meta];
+    eyebrow.textColor = [UIColor colorWithWhite:1 alpha:0.55];
+    [_slab addSubview:eyebrow];
+
+    _slabHead = [[UILabel alloc] init];
+    _slabHead.translatesAutoresizingMaskIntoConstraints = NO;
+    _slabHead.text = @"还没有选演出。";
+    _slabHead.font = [Theme slabHeadline];
+    _slabHead.textColor = [UIColor whiteColor];
+    _slabHead.numberOfLines = 2;
+    _slabHead.textAlignment = NSTextAlignmentCenter;
+    [_slab addSubview:_slabHead];
+
+    _slabMeta = [[UILabel alloc] init];
+    _slabMeta.translatesAutoresizingMaskIntoConstraints = NO;
+    _slabMeta.text = @"搜索一场演出开始";
+    _slabMeta.font = [Theme meta];
+    _slabMeta.textColor = [UIColor colorWithWhite:1 alpha:0.6];
+    _slabMeta.numberOfLines = 2;
+    _slabMeta.textAlignment = NSTextAlignmentCenter;
+    [_slab addSubview:_slabMeta];
+
+    _slabStock = [[UILabel alloc] init];
+    _slabStock.translatesAutoresizingMaskIntoConstraints = NO;
+    _slabStock.text = @"";
+    _slabStock.font = [Theme itemTitle];
+    _slabStock.textColor = [UIColor whiteColor];
+    _slabStock.textAlignment = NSTextAlignmentCenter;
+    [_slab addSubview:_slabStock];
+
+    _slabBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    _slabBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [_slabBtn setTitle:@"启动监控" forState:UIControlStateNormal];
+    [Theme styleCapsuleLight:_slabBtn];
+    [_slabBtn addTarget:self action:@selector(toggleMonitor) forControlEvents:UIControlEventTouchUpInside];
+    [_slab addSubview:_slabBtn];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [eyebrow.topAnchor constraintEqualToAnchor:_slab.topAnchor constant:22],
+        [eyebrow.centerXAnchor constraintEqualToAnchor:_slab.centerXAnchor],
+
+        [_slabHead.topAnchor constraintEqualToAnchor:eyebrow.bottomAnchor constant:10],
+        [_slabHead.leadingAnchor constraintEqualToAnchor:_slab.leadingAnchor constant:24],
+        [_slabHead.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-24],
+
+        [_slabMeta.topAnchor constraintEqualToAnchor:_slabHead.bottomAnchor constant:8],
+        [_slabMeta.leadingAnchor constraintEqualToAnchor:_slab.leadingAnchor constant:24],
+        [_slabMeta.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-24],
+
+        [_slabStock.topAnchor constraintEqualToAnchor:_slabMeta.bottomAnchor constant:6],
+        [_slabStock.centerXAnchor constraintEqualToAnchor:_slab.centerXAnchor],
+
+        [_slabBtn.topAnchor constraintEqualToAnchor:_slabStock.bottomAnchor constant:14],
+        [_slabBtn.centerXAnchor constraintEqualToAnchor:_slab.centerXAnchor],
+        [_slabBtn.bottomAnchor constraintEqualToAnchor:_slab.bottomAnchor constant:-22],
+    ]];
+}
+
+#pragma mark - 搜索卡
+- (void)buildSearchCard {
+    UIView *card = [[UIView alloc] init];
+    [Theme stylePebble:card];
+    [_stack addArrangedSubview:card];
+
+    UIView *fieldBox = [[UIView alloc] init];
+    fieldBox.translatesAutoresizingMaskIntoConstraints = NO;
+    fieldBox.backgroundColor = [Theme chip];
+    fieldBox.layer.cornerRadius = 20;
+    fieldBox.layer.cornerCurve = kCACornerCurveContinuous;
+    [card addSubview:fieldBox];
+
+    _kw = [[UITextField alloc] init];
+    _kw.translatesAutoresizingMaskIntoConstraints = NO;
+    _kw.placeholder = @"搜索演出 / 艺人";
+    _kw.text = @"音乐会";
+    _kw.font = [Theme body];
+    _kw.textColor = [Theme ink];
+    _kw.delegate = self;
+    _kw.returnKeyType = UIReturnKeySearch;
+    [fieldBox addSubview:_kw];
+
+    _searchBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    _searchBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [_searchBtn setTitle:@"搜索" forState:UIControlStateNormal];
+    [Theme styleCapsuleDark:_searchBtn];
+    _searchBtn.layer.cornerRadius = 20;
+    [_searchBtn addTarget:self action:@selector(doSearch) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:_searchBtn];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [fieldBox.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
+        [fieldBox.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+        [fieldBox.heightAnchor constraintEqualToConstant:40],
+        [fieldBox.trailingAnchor constraintEqualToAnchor:_searchBtn.leadingAnchor constant:-8],
+
+        [_kw.leadingAnchor constraintEqualToAnchor:fieldBox.leadingAnchor constant:16],
+        [_kw.trailingAnchor constraintEqualToAnchor:fieldBox.trailingAnchor constant:-12],
+        [_kw.centerYAnchor constraintEqualToAnchor:fieldBox.centerYAnchor],
+
+        [_searchBtn.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
+        [_searchBtn.centerYAnchor constraintEqualToAnchor:fieldBox.centerYAnchor],
+        [_searchBtn.widthAnchor constraintEqualToConstant:76],
+        [_searchBtn.heightAnchor constraintEqualToConstant:40],
+
+        [_searchBtn.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14],
+    ]];
+}
+
+#pragma mark - 列表卡
+- (void)buildListCard {
+    UIView *card = [[UIView alloc] init];
+    [Theme stylePebble:card];
+    [_stack addArrangedSubview:card];
+
+    _listHead = [[UILabel alloc] init];
+    _listHead.translatesAutoresizingMaskIntoConstraints = NO;
+    _listHead.text = @"演出。";
+    _listHead.font = [Theme sectionHead];
+    _listHead.textColor = [Theme ink];
+    [card addSubview:_listHead];
+
+    _listCount = [[UILabel alloc] init];
+    _listCount.translatesAutoresizingMaskIntoConstraints = NO;
+    _listCount.text = @"0";
+    _listCount.font = [Theme meta];
+    _listCount.textColor = [Theme tertiary];
+    _listCount.textAlignment = NSTextAlignmentRight;
+    [card addSubview:_listCount];
+
+    UIView *rule = [[UIView alloc] init];
+    rule.translatesAutoresizingMaskIntoConstraints = NO;
+    rule.backgroundColor = [Theme hairline];
+    [card addSubview:rule];
+
+    _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    _table.translatesAutoresizingMaskIntoConstraints = NO;
+    _table.dataSource = self;
+    _table.delegate = self;
+    _table.rowHeight = 62;
+    _table.backgroundColor = [UIColor clearColor];
+    _table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    [card addSubview:_table];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [_listHead.topAnchor constraintEqualToAnchor:card.topAnchor constant:16],
+        [_listHead.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [_listCount.centerYAnchor constraintEqualToAnchor:_listHead.centerYAnchor],
+        [_listCount.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
+        [_listCount.leadingAnchor constraintEqualToAnchor:_listHead.trailingAnchor constant:8],
+
+        [rule.topAnchor constraintEqualToAnchor:_listHead.bottomAnchor constant:10],
+        [rule.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [rule.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
+        [rule.heightAnchor constraintEqualToConstant:1],
+
+        [_table.topAnchor constraintEqualToAnchor:rule.bottomAnchor constant:4],
+        [_table.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:8],
+        [_table.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-8],
+        [_table.heightAnchor constraintEqualToConstant:200],
+        [_table.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12],
+    ]];
+}
+
+#pragma mark - 观演人卡
+- (void)buildAudienceCard {
+    UIView *card = [[UIView alloc] init];
+    [Theme stylePebble:card];
+    [_stack addArrangedSubview:card];
+
+    UILabel *head = [[UILabel alloc] init];
+    head.translatesAutoresizingMaskIntoConstraints = NO;
+    head.text = @"观演人。";
+    head.font = [Theme sectionHead];
+    head.textColor = [Theme ink];
+    [card addSubview:head];
+
+    UIButton *reload = [UIButton buttonWithType:UIButtonTypeSystem];
+    reload.translatesAutoresizingMaskIntoConstraints = NO;
+    [reload setTitle:@"重新拉取" forState:UIControlStateNormal];
+    [Theme styleCapsuleOutline:reload];
+    [reload addTarget:self action:@selector(reloadAudiences) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:reload];
+
+    _audRow = [[UIStackView alloc] init];
+    _audRow.translatesAutoresizingMaskIntoConstraints = NO;
+    _audRow.axis = UILayoutConstraintAxisHorizontal;
+    _audRow.spacing = 8;
+    [card addSubview:_audRow];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [head.topAnchor constraintEqualToAnchor:card.topAnchor constant:16],
+        [head.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+
+        [reload.centerYAnchor constraintEqualToAnchor:head.centerYAnchor],
+        [reload.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
+
+        [_audRow.topAnchor constraintEqualToAnchor:head.bottomAnchor constant:12],
+        [_audRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [_audRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
+        [_audRow.heightAnchor constraintEqualToConstant:34],
+        [_audRow.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-18],
+    ]];
+}
+
+#pragma mark - 参数卡
+- (void)buildParamCard {
+    UIView *card = [[UIView alloc] init];
+    [Theme stylePebble:card];
+    [_stack addArrangedSubview:card];
+
+    UILabel *head = [[UILabel alloc] init];
+    head.translatesAutoresizingMaskIntoConstraints = NO;
+    head.text = @"监控参数。";
+    head.font = [Theme sectionHead];
+    head.textColor = [Theme ink];
+    [card addSubview:head];
+
+    UIView *rule = [[UIView alloc] init];
+    rule.translatesAutoresizingMaskIntoConstraints = NO;
+    rule.backgroundColor = [Theme hairline];
+    [card addSubview:rule];
+
+    UILabel *l1 = [self metaLabel:@"库存阈值"];
+    UILabel *l2 = [self metaLabel:@"间隔(ms)"];
+    UILabel *l3 = [self metaLabel:@"自动下单"];
+
+    _thrField = [self smallField:@"1" width:56];
+    _ivField = [self smallField:@"1000" width:78];
+    _autoSwitch = [[UISwitch alloc] init];
+    _autoSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    _autoSwitch.onTintColor = [Theme ink];
+
+    UIButton *schedBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    schedBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [schedBtn setTitle:@"设定定时" forState:UIControlStateNormal];
+    [Theme styleCapsuleDark:schedBtn];
+    [schedBtn addTarget:self action:@selector(askSchedule) forControlEvents:UIControlEventTouchUpInside];
+
+    UILabel *schedLabel = [self metaLabel:@"未设定"];
+    schedLabel.textAlignment = NSTextAlignmentRight;
+
+    for (UIView *v in @[l1, _thrField, l2, _ivField, l3, _autoSwitch, schedBtn, schedLabel]) {
+        [card addSubview:v];
+    }
+    _schedLabel = schedLabel;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [head.topAnchor constraintEqualToAnchor:card.topAnchor constant:16],
+        [head.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+
+        [rule.topAnchor constraintEqualToAnchor:head.bottomAnchor constant:10],
+        [rule.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [rule.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
+        [rule.heightAnchor constraintEqualToConstant:1],
+
+        [l1.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [l1.topAnchor constraintEqualToAnchor:rule.bottomAnchor constant:14],
+        [_thrField.centerYAnchor constraintEqualToAnchor:l1.centerYAnchor],
+        [_thrField.leadingAnchor constraintEqualToAnchor:l1.trailingAnchor constant:8],
+
+        [l2.leadingAnchor constraintEqualToAnchor:_thrField.trailingAnchor constant:16],
+        [l2.centerYAnchor constraintEqualToAnchor:l1.centerYAnchor],
+        [_ivField.centerYAnchor constraintEqualToAnchor:l1.centerYAnchor],
+        [_ivField.leadingAnchor constraintEqualToAnchor:l2.trailingAnchor constant:8],
+
+        [l3.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [l3.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:16],
+        [_autoSwitch.centerYAnchor constraintEqualToAnchor:l3.centerYAnchor],
+        [_autoSwitch.leadingAnchor constraintEqualToAnchor:l3.trailingAnchor constant:10],
+
+        [schedBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [schedBtn.topAnchor constraintEqualToAnchor:l3.bottomAnchor constant:16],
+        [schedBtn.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-18],
+
+        [schedLabel.centerYAnchor constraintEqualToAnchor:schedBtn.centerYAnchor],
+        [schedLabel.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
+        [schedLabel.leadingAnchor constraintEqualToAnchor:schedBtn.trailingAnchor constant:10],
+    ]];
+}
+
+- (UILabel *)metaLabel:(NSString *)t {
+    UILabel *l = [[UILabel alloc] init];
+    l.translatesAutoresizingMaskIntoConstraints = NO;
+    l.text = t;
+    l.font = [Theme body];
+    l.textColor = [Theme text];
+    return l;
+}
+
+- (UITextField *)smallField:(NSString *)v width:(CGFloat)w {
+    UITextField *f = [[UITextField alloc] init];
+    f.translatesAutoresizingMaskIntoConstraints = NO;
+    f.text = v;
+    f.font = [Theme body];
+    f.textColor = [Theme ink];
+    f.textAlignment = NSTextAlignmentCenter;
+    f.backgroundColor = [Theme chip];
+    f.layer.cornerRadius = 14;
+    f.layer.cornerCurve = kCACornerCurveContinuous;
+    f.keyboardType = UIKeyboardTypeNumberPad;
+    [f.widthAnchor constraintEqualToConstant:w].active = YES;
+    [f.heightAnchor constraintEqualToConstant:32].active = YES;
+    return f;
+}
+
+#pragma mark - 日志卡
+- (void)buildLogCard {
+    _logCard = [[UIView alloc] init];
+    _logCard.translatesAutoresizingMaskIntoConstraints = NO;
+    [Theme addBasaltGradient:_logCard];
+    [_stack addArrangedSubview:_logCard];
+
+    UILabel *head = [[UILabel alloc] init];
+    head.translatesAutoresizingMaskIntoConstraints = NO;
+    head.text = @"实时日志";
+    head.font = [Theme meta];
+    head.textColor = [UIColor colorWithWhite:1 alpha:0.6];
+    [_logCard addSubview:head];
+
+    UIButton *clear = [UIButton buttonWithType:UIButtonTypeSystem];
+    clear.translatesAutoresizingMaskIntoConstraints = NO;
+    [clear setTitle:@"清空" forState:UIControlStateNormal];
+    [clear setTitleColor:[UIColor colorWithWhite:1 alpha:0.8] forState:UIControlStateNormal];
+    clear.titleLabel.font = [Theme meta];
+    [clear addTarget:self action:@selector(clearLog) forControlEvents:UIControlEventTouchUpInside];
+    [_logCard addSubview:clear];
+
+    _log = [[UITextView alloc] init];
+    _log.translatesAutoresizingMaskIntoConstraints = NO;
+    _log.editable = NO;
+    _log.backgroundColor = [UIColor clearColor];
+    _log.font = [Theme mono];
+    _log.textColor = [UIColor colorWithWhite:0.92 alpha:1];
+    [_logCard addSubview:_log];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [head.topAnchor constraintEqualToAnchor:_logCard.topAnchor constant:16],
+        [head.leadingAnchor constraintEqualToAnchor:_logCard.leadingAnchor constant:18],
+        [clear.centerYAnchor constraintEqualToAnchor:head.centerYAnchor],
+        [clear.trailingAnchor constraintEqualToAnchor:_logCard.trailingAnchor constant:-18],
+
+        [_log.topAnchor constraintEqualToAnchor:head.bottomAnchor constant:8],
+        [_log.leadingAnchor constraintEqualToAnchor:_logCard.leadingAnchor constant:14],
+        [_log.trailingAnchor constraintEqualToAnchor:_logCard.trailingAnchor constant:-14],
+        [_log.heightAnchor constraintEqualToConstant:190],
+        [_log.bottomAnchor constraintEqualToAnchor:_logCard.bottomAnchor constant:-14],
+    ]];
+}
+
+#pragma mark - 列表数据源
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
+    return _tableMode == 0 ? _shows.count : _plans.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    static NSString *cid = @"c";
+    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:cid];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
+                                              reuseIdentifier:cid];
+    cell.backgroundColor = [UIColor clearColor];
+    cell.contentView.backgroundColor = [UIColor clearColor];
+    cell.textLabel.font = [Theme itemTitle];
+    cell.textLabel.textColor = [Theme ink];
+    cell.detailTextLabel.font = [Theme meta];
+    cell.detailTextLabel.textColor = [Theme secondary];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+    if (_tableMode == 0) {
+        NSDictionary *d = _shows[ip.row];
+        cell.textLabel.text = d[@"showName"];
+        id vo = d[@"minOriginalPriceVO"];
+        NSString *price = [vo isKindOfClass:[NSDictionary class]] ? vo[@"yuanNum"] : @"";
+        NSString *st = d[@"showStatus"] ?: @"";
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"%@   ¥%@起   %@", st, price, d[@"showDate"] ?: @""];
+    } else {
+        NSDictionary *d = _plans[ip.row];
+        cell.textLabel.text = [NSString stringWithFormat:@"%@   可购 %@", d[@"seatPlanName"] ?: @"", d[@"canBuyCount"] ?: @0];
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · ¥%@", d[@"seatPlanId"] ?: @"", d[@"originalPrice"] ?: @""];
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    if (_tableMode == 1) {
+        NSDictionary *d = _plans[ip.row];
+        [self log:@"选中 %@ ¥%@", d[@"seatPlanName"], d[@"originalPrice"]];
+        return;
+    }
+    NSDictionary *d = _shows[ip.row];
+    _showId = d[@"showId"]; _showName = d[@"showName"];
+    [self refreshSlab];
+    [self log:@"加载 %@", _showName];
+    [[API shared] sessions:_showId completion:^(NSArray *items, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (err) { [self log:@"场次失败 %@", err.localizedDescription]; return; }
+            self->_sessions = items;
+            [self log:@"场次 %lu 个", (unsigned long)items.count];
+            if (items.count) [self useSession:items[0]];
+        });
+    }];
+    [self reloadAudiences];
+}
+
+#pragma mark - 功能（与 v1.3 一致）
 - (BOOL)textFieldShouldReturn:(UITextField *)tf {
     [tf resignFirstResponder];
     if (tf == _kw) [self doSearch];
@@ -330,73 +564,27 @@
     [[API shared] search:kw completion:^(NSArray *items, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (err) { [self log:@"搜索失败 %@", err.localizedDescription]; return; }
-            self->_shows = items;
-            [self->_showTable reloadData];
+            self->_shows = items; self->_tableMode = 0;
+            self->_listHead.text = @"演出。";
+            self->_listCount.text = [NSString stringWithFormat:@"%lu", (unsigned long)items.count];
+            [self->_table reloadData];
             [self log:@"得到 %lu 条", (unsigned long)items.count];
         });
     }];
 }
 
-#pragma mark - 列表
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return tv.tag == 1 ? _shows.count : _plans.count;
-}
-
-- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
-    static NSString *cid = @"c";
-    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:cid];
-    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
-                                              reuseIdentifier:cid];
-    cell.textLabel.font = [UIFont systemFontOfSize:13];
-    cell.detailTextLabel.font = [UIFont systemFontOfSize:10];
-
-    if (tv.tag == 1) {
-        NSDictionary *d = _shows[ip.row];
-        cell.textLabel.text = d[@"showName"];
-        id vo = d[@"minOriginalPriceVO"];
-        NSString *price = [vo isKindOfClass:[NSDictionary class]] ? vo[@"yuanNum"] : @"";
-        cell.detailTextLabel.text = [NSString stringWithFormat:@"%@  ¥%@  %@", d[@"showStatus"] ?: @"", price, d[@"showDate"] ?: @""];
-    } else {
-        NSDictionary *d = _plans[ip.row];
-        NSString *pid = d[@"seatPlanId"] ?: @"";
-        cell.textLabel.text = [NSString stringWithFormat:@"%@   可购 %@", d[@"seatPlanName"] ?: @"", d[@"canBuyCount"] ?: @0];
-        cell.detailTextLabel.text = [NSString stringWithFormat:@"%@  ¥%@", pid, d[@"originalPrice"] ?: @""];
-    }
-    return cell;
-}
-
-- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    [tv deselectRowAtIndexPath:ip animated:YES];
-    if (tv.tag == 1) {
-        NSDictionary *d = _shows[ip.row];
-        _showId = d[@"showId"]; _showName = d[@"showName"];
-        [self refreshHint];
-        [self log:@"加载 %@", _showName];
-        [[API shared] sessions:_showId completion:^(NSArray *items, NSError *err) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (err) { [self log:@"场次失败 %@", err.localizedDescription]; return; }
-                self->_sessions = items;
-                [self log:@"场次 %lu 个", (unsigned long)items.count];
-                if (items.count) [self useSession:items[0]];
-            });
-        }];
-        [self reloadAudiences];
-    } else {
-        NSDictionary *d = _plans[ip.row];
-        [self log:@"选中 %@ ¥%@", d[@"seatPlanName"], d[@"originalPrice"]];
-    }
-}
-
 - (void)useSession:(NSDictionary *)s {
     _sessionId = s[@"bizShowSessionId"];
     _sessionName = s[@"sessionName"];
-    _sessionLabel.text = [NSString stringWithFormat:@"场次：%@", _sessionName ?: @"-"];
+    [self refreshSlab];
     [self log:@"场次 %@", _sessionName];
     [[API shared] seatPlans:_showId session:_sessionId completion:^(NSArray *items, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (err) { [self log:@"票档失败 %@", err.localizedDescription]; return; }
-            self->_plans = items;
-            [self->_planTable reloadData];
+            self->_plans = items; self->_tableMode = 1;
+            self->_listHead.text = @"票档。";
+            self->_listCount.text = [NSString stringWithFormat:@"%lu", (unsigned long)items.count];
+            [self->_table reloadData];
             [self log:@"票档 %lu 个", (unsigned long)items.count];
         });
     }];
@@ -407,15 +595,14 @@
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"选择场次"
         message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     for (NSDictionary *s in _sessions) {
-        NSString *nm = s[@"sessionName"] ?: @"-";
-        [ac addAction:[UIAlertAction actionWithTitle:nm style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction *a) { [self useSession:s]; }]];
+        [ac addAction:[UIAlertAction actionWithTitle:s[@"sessionName"] ?: @"-"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *a) { [self useSession:s]; }]];
     }
     [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:ac animated:YES completion:nil];
 }
 
-#pragma mark - 观演人
 - (void)reloadAudiences {
     [self log:@"拉取观演人..."];
     [[API shared] audiences:^(NSArray *items, NSString *diag, NSError *err) {
@@ -423,27 +610,27 @@
             if (err) { [self log:@"观演人错误 %@", err.localizedDescription]; return; }
             self->_audiences = items ?: @[];
             if (self->_audiences.count == 0) {
-                NSString *head = diag.length ? [diag substringToIndex:MIN((NSUInteger)110, diag.length)] : @"(空响应)";
-                [self log:@"观演人 0 位｜原始返回：%@", head];
+                NSString *head = diag.length ? [diag substringToIndex:MIN((NSUInteger)110, diag.length)] : @"(空)";
+                [self log:@"观演人 0 位｜%@", head];
             } else {
                 [self log:@"观演人 %lu 位", (unsigned long)self->_audiences.count];
             }
-            [self renderAudienceButtons];
-            [self refreshHint];
+            [self renderAudienceChips];
+            [self refreshSlab];
         });
     }];
 }
 
-- (void)renderAudienceButtons {
+- (void)renderAudienceChips {
     for (UIView *v in _audRow.arrangedSubviews) {
         [_audRow removeArrangedSubview:v];
         [v removeFromSuperview];
     }
     if (_audiences.count == 0) {
         UILabel *l = [[UILabel alloc] init];
-        l.text = @"（无，去网页「我的→观演人」添加）";
-        l.font = [UIFont systemFontOfSize:11];
-        l.textColor = [UIColor grayColor];
+        l.text = @"无观演人（去网页「我的→观演人」添加）";
+        l.font = [Theme meta];
+        l.textColor = [Theme secondary];
         [_audRow addArrangedSubview:l];
         return;
     }
@@ -451,16 +638,11 @@
         NSString *aid = a[@"id"] ?: @"";
         BOOL on = [_pickedAud containsObject:aid];
         UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-        [b setTitle:[NSString stringWithFormat:@"%@ %@", on ? @"✅" : @"⬜️", a[@"name"] ?: @"-"]
-           forState:UIControlStateNormal];
-        b.titleLabel.font = [UIFont systemFontOfSize:12];
+        [b setTitle:a[@"name"] ?: @"-" forState:UIControlStateNormal];
+        if (on) [Theme styleCapsuleDark:b];
+        else [Theme styleCapsuleOutline:b];
         b.tag = [_audiences indexOfObject:a];
         [b addTarget:self action:@selector(toggleAud:) forControlEvents:UIControlEventTouchUpInside];
-        b.contentEdgeInsets = UIEdgeInsetsMake(4, 8, 4, 8);
-        b.layer.borderColor = [UIColor colorWithWhite:0.85 alpha:1].CGColor;
-        b.layer.borderWidth = 1;
-        b.layer.cornerRadius = 6;
-        [b.heightAnchor constraintEqualToConstant:30].active = YES;
         [_audRow addArrangedSubview:b];
     }
 }
@@ -470,20 +652,19 @@
     NSString *aid = a[@"id"] ?: @"";
     if ([_pickedAud containsObject:aid]) [_pickedAud removeObject:aid];
     else [_pickedAud addObject:aid];
-    [self renderAudienceButtons];
+    [self renderAudienceChips];
     [self log:@"已选观演人 %lu 位", (unsigned long)_pickedAud.count];
-    [self refreshHint];
+    [self refreshSlab];
 }
 
-#pragma mark - 登录
 - (void)askLogin {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"登录"
-        message:@"推荐网页登录（自动带 WAF cookie）" preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"🌐 网页登录（推荐）" style:UIAlertActionStyleDefault
+        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"网页登录（推荐）" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) { [self openWebLogin]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"📋 粘贴 cURL / token" style:UIAlertActionStyleDefault
+    [sheet addAction:[UIAlertAction actionWithTitle:@"粘贴 cURL / token" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) { [self askPasteLogin]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"⤴️ 导出当前 token" style:UIAlertActionStyleDefault
+    [sheet addAction:[UIAlertAction actionWithTitle:@"导出当前 token" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) { [self exportToken]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:sheet animated:YES completion:nil];
@@ -499,7 +680,6 @@
         [ws log:@"网页登录成功 token %lu / cookie %lu",
              (unsigned long)[API shared].token.length, (unsigned long)[API shared].cookie.length];
         [[WebBridge shared] loadHome];
-        [ws refreshHint];
         [ws reloadAudiences];
     };
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
@@ -508,7 +688,7 @@
 
 - (void)askPasteLogin {
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"登录"
-        message:@"粘贴 cURL（含 access-token）或 token" preferredStyle:UIAlertControllerStyleAlert];
+        message:@"粘贴 cURL 或 token" preferredStyle:UIAlertControllerStyleAlert];
     [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
         tf.placeholder = @"curl ... / access-token ...";
         tf.text = [API shared].token.length ? [API shared].token : @"";
@@ -519,7 +699,6 @@
         if ([[API shared] importCurl:ac.textFields.firstObject.text ?: @""]) {
             [self log:@"登录成功 token %lu", (unsigned long)[API shared].token.length];
             [[WebBridge shared] loadHome];
-            [self refreshHint];
         } else {
             [self log:@"解析失败：没找到 access-token"];
         }
@@ -530,27 +709,25 @@
 - (void)exportToken {
     NSString *tk = [API shared].token ?: @"";
     NSString *ck = [API shared].cookie ?: @"";
-    NSString *msg = [NSString stringWithFormat:@"token：%lu 字符\n%@\n\nCookie：%lu 字符\n%@",
-                     (unsigned long)tk.length, tk.length ? tk : @"(空)",
-                     (unsigned long)ck.length, ck.length ? ck : @"(空)"];
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"导出 token"
-        message:msg preferredStyle:UIAlertControllerStyleAlert];
+        message:[NSString stringWithFormat:@"token %lu 字符 / cookie %lu 字符",
+                 (unsigned long)tk.length, (unsigned long)ck.length]
+        preferredStyle:UIAlertControllerStyleAlert];
     [ac addAction:[UIAlertAction actionWithTitle:@"复制 token" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) {
         [UIPasteboard generalPasteboard].string = tk;
-        [self log:@"token 已复制（%lu 字符）", (unsigned long)tk.length];
+        [self log:@"token 已复制"];
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"复制 token+Cookie" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) {
         [UIPasteboard generalPasteboard].string =
             [NSString stringWithFormat:@"access-token: %@\nCookie: %@", tk, ck];
-        [self log:@"token + cookie 已复制"];
+        [self log:@"token+cookie 已复制"];
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:ac animated:YES completion:nil];
 }
 
-#pragma mark - 定时
 - (void)askSchedule {
     ScheduleVC *vc = [[ScheduleVC alloc] init];
     vc.initialDate = _fireDate ?: [NSDate date];
@@ -559,7 +736,7 @@
         RootVC *me = ws; if (!me) return;
         me->_fireDate = fire;
         [me log:@"定时已设定 %@", [me fmtTime:fire]];
-        [me refreshHint];
+        [me refreshSlab];
         [me->_clockTimer invalidate];
         me->_clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:me
                                                          selector:@selector(clockTick)
@@ -571,7 +748,7 @@
         [me->_clockTimer invalidate]; me->_clockTimer = nil;
         me->_fireDate = nil;
         [me log:@"定时已撤销"];
-        [me refreshHint];
+        [me refreshSlab];
     };
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     [self presentViewController:nav animated:YES completion:nil];
@@ -582,13 +759,18 @@
     if ([_fireDate timeIntervalSinceNow] <= 0) {
         [_clockTimer invalidate]; _clockTimer = nil;
         _fireDate = nil;
-        [self log:@"⏰ 定时时间到，自动启动监控"];
-        [self refreshHint];
+        [self log:@"定时时间到，自动启动监控"];
+        [self refreshSlab];
         [self startMonitor];
     }
 }
 
-#pragma mark - 监控
+- (NSString *)fmtTime:(NSDate *)d {
+    NSDateFormatter *f = [[NSDateFormatter alloc] init];
+    f.dateFormat = @"HH:mm:ss";
+    return [f stringFromDate:d];
+}
+
 - (void)toggleMonitor {
     if (_timer) [self stopMonitor];
     else [self startMonitor];
@@ -601,6 +783,7 @@
     [_timer invalidate];
     [self log:@"监控已启动 间隔 %ldms 阈值 %ld 观演人 %lu",
           (long)_intervalMs, (long)_threshold, (unsigned long)_pickedAud.count];
+    [_slabBtn setTitle:@"停止监控" forState:UIControlStateNormal];
     _timer = [NSTimer scheduledTimerWithTimeInterval:_intervalMs / 1000.0
                                              target:self selector:@selector(tick)
                                            userInfo:nil repeats:YES];
@@ -608,6 +791,7 @@
 
 - (void)stopMonitor {
     [_timer invalidate]; _timer = nil;
+    [_slabBtn setTitle:@"启动监控" forState:UIControlStateNormal];
     [self log:@"监控已停止"];
 }
 
@@ -618,7 +802,12 @@
             RootVC *me = weakSelf; if (!me) return;
             if (err) { [me log:@"轮询失败 %@", err.localizedDescription]; return; }
             me->_plans = items;
-            [me->_planTable reloadData];
+            [me->_table reloadData];
+            if (items.count) {
+                NSDictionary *first = items.firstObject;
+                me->_slabStock.text = [NSString stringWithFormat:@"可购 %@ 张 · %@",
+                                       first[@"canBuyCount"] ?: @0, first[@"seatPlanName"] ?: @""];
+            }
             for (NSDictionary *p in items) {
                 NSInteger cnt = [p[@"canBuyCount"] integerValue];
                 BOOL stop = [p[@"isStopSale"] boolValue];
@@ -633,24 +822,46 @@
                                         audiences:auds
                                        completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
                             dispatch_async(dispatch_get_main_queue(), ^{
-                                NSString *head = raw.length ? [raw substringToIndex:MIN((NSUInteger)80, raw.length)] : @"";
                                 NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
                                 NSString *cm = json[@"comments"] ?: @"";
-                                if (code == 200 && biz == 200) {
-                                    [me log:@"✅ 下单成功(%@) %@", cm, head];
-                                } else if (code == 200) {
-                                    [me log:@"⏳ 业务码 %ld %@ %@", (long)biz, cm, head];
-                                } else {
-                                    [me log:@"⚠️ HTTP %ld %@", (long)code, head];
-                                }
+                                if (code == 200 && biz == 200) [me log:@"下单成功 %@", cm];
+                                else [me log:@"业务码 %ld %@", (long)biz, cm];
                             });
                         }];
-                        return;   // 一轮只下一单
+                        return;
                     }
                 }
             }
         });
     }];
+}
+
+#pragma mark - 渲染
+- (void)refreshSlab {
+    _slabHead.text = _showName.length ? [NSString stringWithFormat:@"%@。", _showName] : @"还没有选演出。";
+    NSMutableArray *parts = [NSMutableArray array];
+    if (_sessionName) [parts addObject:_sessionName];
+    if (_pickedAud.count) [parts addObject:[NSString stringWithFormat:@"观演人 %lu 位", (unsigned long)_pickedAud.count]];
+    if (_fireDate) [parts addObject:[NSString stringWithFormat:@"定时 %@", [self fmtTime:_fireDate]]];
+    _slabMeta.text = parts.count ? [parts componentsJoinedByString:@" · "] : @"搜索一场演出开始";
+    _schedLabel.text = _fireDate ? [self fmtTime:_fireDate] : @"未设定";
+}
+
+- (void)clearLog {
+    [_logs removeAllObjects];
+    _log.text = @"";
+}
+
+- (void)log:(NSString *)fmt, ... {
+    va_list ap; va_start(ap, fmt);
+    NSString *s = [[NSString alloc] initWithFormat:fmt arguments:ap];
+    va_end(ap);
+    NSDateFormatter *f = [[NSDateFormatter alloc] init];
+    f.dateFormat = @"HH:mm:ss";
+    [_logs addObject:[NSString stringWithFormat:@"[%@] %@", [f stringFromDate:[NSDate date]], s]];
+    if (_logs.count > 200) [_logs removeObjectAtIndex:0];
+    _log.text = [_logs componentsJoinedByString:@"\n"];
+    if (_log.text.length) [_log scrollRangeToVisible:NSMakeRange(_log.text.length - 1, 1)];
 }
 
 @end
