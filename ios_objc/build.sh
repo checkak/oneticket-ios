@@ -52,6 +52,12 @@ set +x
 sed "s/__APPVER__/$VER/g" "$HERE/Info.plist" > "$APP/Info.plist"
 echo "== Info.plist 版本: $(grep -A1 CFBundleShortVersionString "$APP/Info.plist" | tail -1 | tr -d ' \t')"
 
+# 拷贝 App 图标（裸编译无 actool，直接平铺 PNG + Info.plist CFBundleIcons）
+if [ -d "$HERE/Resources" ]; then
+  cp -f "$HERE"/Resources/*.png "$APP/" 2>/dev/null || true
+  echo "== 图标: $(ls "$APP" | grep -c '^AppIcon') 个"
+fi
+
 if command -v ldid >/dev/null 2>&1; then
   ldid -S "$APP/OneTicket" && echo "== ldid 签名完成"
 else

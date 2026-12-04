@@ -77,6 +77,7 @@
     [self buildListCard];
     [self buildAudienceCard];
     [self buildParamCard];
+    [self buildFooter];
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -117,7 +118,7 @@
 
     UILabel *title = [[UILabel alloc] init];
     title.translatesAutoresizingMaskIntoConstraints = NO;
-    title.text = @"今日监控";
+    title.text = @"今日票来🎫";
     title.font = [Theme display];
     title.textColor = [Theme ink];
     [top addSubview:title];
@@ -510,6 +511,20 @@
 - (void)copyLog {
     [UIPasteboard generalPasteboard].string = [_logs componentsJoinedByString:@"\n"];
     [self log:@"日志已复制到剪贴板"];
+}
+
+#pragma mark - 页脚
+- (void)buildFooter {
+    UILabel *foot = [[UILabel alloc] init];
+    foot.text = @"Author：不愿透露姓名的程同学@2026";
+    foot.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    foot.textColor = [Theme tertiary];
+    foot.textAlignment = NSTextAlignmentCenter;
+    foot.numberOfLines = 1;
+    foot.adjustsFontSizeToFitWidth = YES;
+    foot.minimumScaleFactor = 0.85;
+    [foot.heightAnchor constraintEqualToConstant:34].active = YES;
+    [_stack addArrangedSubview:foot];
 }
 
 #pragma mark - 列表数据源
