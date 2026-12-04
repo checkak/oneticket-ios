@@ -23,6 +23,10 @@ extern NSString *const GW_VER;
 
 - (void)search:(NSString *)kw completion:(void (^)(NSArray *items, NSError *err))done;
 - (void)sessions:(NSString *)showId completion:(void (^)(NSArray *items, NSError *err))done;
+
+// 开售倒计时：返回 { sessionId: "MM-dd HH:mm" }（countdownSessionVOS 为空则为空字典）
+- (void)countdown:(NSString *)showId
+       completion:(void (^)(NSDictionary *sessionSaleTimes, NSError *err))done;
 - (void)seatPlans:(NSString *)showId session:(NSString *)sessionId
        completion:(void (^)(NSArray *items, NSError *err))done;
 

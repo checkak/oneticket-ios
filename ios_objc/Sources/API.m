@@ -127,6 +127,45 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     }];
 }
 
+// 开售倒计时：dynamic 接口的 countdownSessionVOS 里带场次级开售时间
+- (void)countdown:(NSString *)showId
+       completion:(void (^)(NSDictionary *, NSError *))done {
+    NSString *path = [NSString stringWithFormat:@"/cyy_gatewayapi/show/pub/v5/show/%@/dynamic", showId];
+    [[WebBridge shared] get:path params:@{} completion:^(id j, NSString *raw) {
+        NSMutableDictionary *out = [NSMutableDictionary dictionary];
+        if ([j isKindOfClass:[NSDictionary class]]) {
+            NSDictionary *d = j[@"data"];
+            if ([d isKindOfClass:[NSDictionary class]]) {
+                NSArray *cds = d[@"countdownSessionVOS"];
+                if ([cds isKindOfClass:[NSArray class]]) {
+                    for (NSDictionary *c in cds) {
+                        if (![c isKindOfClass:[NSDictionary class]]) continue;
+                        NSString *sid = c[@"bizShowSessionId"] ?: c[@"sessionId"] ?: c[@"showSessionId"];
+                        if (!sid.length) continue;
+                        // 时间字段名不确定，逐个兜底（毫秒时间戳）
+                        id tv = c[@"saleTime"] ?: c[@"saleStartTime"] ?: c[@"onSaleTime"]
+                              ?: c[@"countdownTime"] ?: c[@"beginSaleTime"] ?: c[@"saleBeginTime"]
+                              ?: c[@"beginDateTime"] ?: c[@"startTime"];
+                        double ms = 0;
+                        if ([tv isKindOfClass:[NSNumber class]]) ms = [tv doubleValue];
+                        else if ([tv isKindOfClass:[NSString class]]) ms = [tv doubleValue];
+                        if (ms > 0) {
+                            NSDate *dt = [NSDate dateWithTimeIntervalSince1970:ms / 1000.0];
+                            NSDateFormatter *f = [[NSDateFormatter alloc] init];
+                            f.dateFormat = @"MM-dd HH:mm";
+                            out[sid] = [f stringFromDate:dt];
+                        } else {
+                            NSString *desc = c[@"countdownDesc"] ?: c[@"saleTimeDesc"] ?: c[@"desc"];
+                            if ([desc isKindOfClass:[NSString class]] && desc.length) out[sid] = desc;
+                        }
+                    }
+                }
+            }
+        }
+        done(out, nil);
+    }];
+}
+
 - (void)seatPlans:(NSString *)showId session:(NSString *)sessionId
        completion:(void (^)(NSArray *, NSError *))done {
     NSString *path = [NSString stringWithFormat:

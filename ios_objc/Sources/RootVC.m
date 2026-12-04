@@ -46,6 +46,7 @@
     NSMutableDictionary *_lastTry;   // seatPlanId -> 上次提交时间（冷却用）
     UIImageView *_poster;
     NSString *_showPoster;
+    NSString *_sessionSaleText;   // 票档右侧红字：开抢时间
     NSLayoutConstraint *_headLeadNarrow, *_headTrailNarrow, *_metaLeadNarrow, *_metaTrailNarrow;
     NSLayoutConstraint *_headLeadWide, *_headTrailWide, *_metaLeadWide, *_metaTrailWide;
     BOOL _submitting;                // 是否有提交在飞行中
@@ -174,9 +175,10 @@
     _slabHead = [[UILabel alloc] init];
     _slabHead.translatesAutoresizingMaskIntoConstraints = NO;
     _slabHead.text = @"还没有选演出。";
-    _slabHead.font = [Theme slabHeadline];
+    _slabHead.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBold];   // 折中号：既醒目又能放下长标题
     _slabHead.textColor = [UIColor whiteColor];
-    _slabHead.numberOfLines = 2;
+    _slabHead.numberOfLines = 3;
+    _slabHead.lineBreakMode = NSLineBreakByTruncatingTail;
     _slabHead.textAlignment = NSTextAlignmentCenter;
     [_slab addSubview:_slabHead];
 
@@ -589,10 +591,34 @@
         NSString *price = [vo isKindOfClass:[NSDictionary class]] ? vo[@"yuanNum"] : @"";
         NSString *st = d[@"showStatus"] ?: @"";
         cell.detailTextLabel.text = [NSString stringWithFormat:@"%@   ¥%@起   %@", st, price, d[@"showDate"] ?: @""];
+        UILabel *hideTag = [cell.contentView viewWithTag:999];
+        if (hideTag) hideTag.hidden = YES;
     } else {
         NSDictionary *d = _plans[ip.row];
         cell.textLabel.text = [NSString stringWithFormat:@"%@   可购 %@", d[@"seatPlanName"] ?: @"", d[@"canBuyCount"] ?: @0];
         cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · ¥%@", d[@"seatPlanId"] ?: @"", d[@"originalPrice"] ?: @""];
+
+        // 右侧红字：开抢时间（黑框位置）
+        UILabel *tag = [cell.contentView viewWithTag:999];
+        if (!tag) {
+            tag = [[UILabel alloc] init];
+            tag.tag = 999;
+            tag.translatesAutoresizingMaskIntoConstraints = NO;
+            tag.font = [UIFont boldSystemFontOfSize:11];
+            tag.textColor = [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0];
+            tag.textAlignment = NSTextAlignmentRight;
+            [tag setContentCompressionResistancePriority:UILayoutPriorityRequired
+                                          forAxis:UILayoutConstraintAxisHorizontal];
+            [cell.contentView addSubview:tag];
+            [NSLayoutConstraint activateConstraints:@[
+                [tag.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-4],
+                [tag.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:8],
+            ]];
+        }
+        tag.hidden = NO;
+        tag.text = _sessionSaleText.length ? _sessionSaleText : @"";
+        // 标题别被红字压住
+        cell.textLabel.numberOfLines = 1;
     }
     return cell;
 }
@@ -647,8 +673,26 @@
 - (void)useSession:(NSDictionary *)s {
     _sessionId = s[@"bizShowSessionId"];
     _sessionName = s[@"sessionName"];
+    _sessionSaleText = nil;
     [self refreshSlab];
     [self log:@"场次 %@", _sessionName];
+
+    // 拉一次倒计时，拿到本场开抢时间（countdownSessionVOS 为空 = 已开售）
+    __weak typeof(self) ws = self;
+    [[API shared] countdown:_showId completion:^(NSDictionary *times, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RootVC *me = ws; if (!me || !me->_sessionId) return;
+            NSString *t = times[me->_sessionId];
+            if (t.length) {
+                me->_sessionSaleText = [NSString stringWithFormat:@"%@ 开抢", t];
+                [me log:@"开抢时间 %@", t];
+            } else {
+                me->_sessionSaleText = @"已开售";
+            }
+            [me->_table reloadData];
+        });
+    }];
+
     [[API shared] seatPlans:_showId session:_sessionId completion:^(NSArray *items, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (err) { [self log:@"票档失败 %@", err.localizedDescription]; return; }
