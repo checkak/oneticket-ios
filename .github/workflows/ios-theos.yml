@@ -11,27 +11,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装工具链（clang / lld / ldid / zip）
+      - name: 安装工具链（clang / lld / zip）
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld ldid zip curl
+          sudo apt-get install -y clang lld zip curl
           clang --version | head -2
-          ls /usr/bin/ld64.lld /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null || true
+          ls /usr/bin/ld64.lld /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null || echo "no ld64.lld in PATH"
+
+      - name: 安装 ldid（源码发布页 linux 二进制）
+        run: |
+          sudo curl -sL -o /usr/local/bin/ldid \
+            https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64
+          sudo chmod +x /usr/local/bin/ldid
+          ldid -h 2>&1 | head -3 || true
 
       - name: 下载 iPhoneOS SDK
         run: |
           sudo mkdir -p /opt/sdks
-          curl -sL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz -o /tmp/sdks.tgz
+          curl -sL --retry 3 https://github.com/theos/sdks/archive/refs/heads/master.tar.gz -o /tmp/sdks.tgz
           ls -lh /tmp/sdks.tgz
           sudo tar xzf /tmp/sdks.tgz -C /opt/sdks --strip-components=1
-          ls /opt/sdks | head -20
+          ls /opt/sdks | head
+          SDK_DIR=$(ls -d /opt/sdks/iPhoneOS*.sdk | sort -V | tail -1)
+          echo "SDK=$SDK_DIR" >> $GITHUB_ENV
+          ls "$SDK_DIR/usr/lib/libSystem.tbd" && echo "tbd ok"
 
       - name: 编译并打包
         run: |
-          SDK_DIR=$(ls -d /opt/sdks/iPhoneOS*.sdk | sort -V | tail -1)
-          echo "使用 SDK: $SDK_DIR"
           chmod +x ios_objc/build.sh
-          SDK="$SDK_DIR" bash ios_objc/build.sh
+          bash ios_objc/build.sh
 
       - name: 上传 IPA
         uses: actions/upload-artifact@v4
