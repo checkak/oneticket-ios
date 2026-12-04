@@ -101,7 +101,8 @@
         [_stack.widthAnchor constraintEqualToAnchor:_scroll.widthAnchor constant:-2 * [Theme pageMargin]],
     ]];
 
-    [self log:@"壹票达助手 v1.9  Token %@", [API shared].token.length ? @"已加载" : @"未加载"];
+    NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
+    [self log:@"今日票来 v%@  Token %@", appVer, [API shared].token.length ? @"已加载" : @"未加载"];
     [self refreshSlab];
 }
 
@@ -262,7 +263,7 @@
     _kw = [[UITextField alloc] init];
     _kw.translatesAutoresizingMaskIntoConstraints = NO;
     _kw.placeholder = @"搜索演出 / 艺人";
-    _kw.text = @"音乐会";
+    _kw.text = @"";
     _kw.font = [Theme body];
     _kw.textColor = [Theme ink];
     _kw.delegate = self;
@@ -656,7 +657,8 @@
 
 - (void)doSearch {
     [_kw resignFirstResponder];
-    NSString *kw = _kw.text.length ? _kw.text : @"音乐会";
+    NSString *kw = [_kw.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    if (!kw.length) { [self log:@"请输入演出名或艺人名"]; return; }
     [self log:@"搜索「%@」...", kw];
     [[API shared] search:kw completion:^(NSArray *items, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
