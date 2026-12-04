@@ -944,6 +944,8 @@
 // 日志按操作类型着色（深色底上的淡彩，不用黑/暗色）
 // 0 常规 → 92% 白 ｜ 1 成功 → sage ｜ 2 警示 → sand ｜ 3 操作 → mist ｜ 4 错误 → lavender
 - (NSInteger)logKindOf:(NSString *)s {
+    // 下单结果最优先：红色高亮
+    if ([s containsString:@"下单成功"] || [s containsString:@"请立刻去"] || [s containsString:@"下单失败"]) return 5;
     if ([s containsString:@"失败"] || [s containsString:@"错误"] || [s containsString:@"0 位"]
         || [s containsString:@"业务码"] || [s containsString:@"被拦"] || [s containsString:@"invalid"]
         || [s containsString:@"Invalid"] || [s containsString:@"未加载"]) return 2;
@@ -962,6 +964,7 @@
         case 2: return [Theme badgeSand];       // #E8DAC2 警示
         case 3: return [Theme badgeMist];       // #CAD6E2 操作
         case 4: return [Theme badgeLavender];   // #B49BE6 错误
+        case 5: return [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0];  // #FF4A3B 下单结果
         default: return [UIColor colorWithWhite:0.92 alpha:1];
     }
 }
@@ -980,9 +983,12 @@
     NSMutableAttributedString *as =
         [[NSMutableAttributedString alloc] initWithAttributedString:
             (_log.attributedText ?: [[NSAttributedString alloc] initWithString:@""])];
+    UIFont *font = (kind == 5)
+        ? ([UIFont fontWithName:@"Menlo-Bold" size:11] ?: [UIFont boldSystemFontOfSize:11])
+        : [Theme mono];
     [as appendAttributedString:[[NSAttributedString alloc] initWithString:[line stringByAppendingString:@"\n"]
         attributes:@{NSForegroundColorAttributeName: [self logColorOf:kind],
-                     NSFontAttributeName: [Theme mono]}]];
+                     NSFontAttributeName: font}]];
     _log.attributedText = as;
     if (as.length) [_log scrollRangeToVisible:NSMakeRange(as.length - 1, 1)];
 }
