@@ -60,7 +60,7 @@
     b.backgroundColor = [self ink];
     [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    b.layer.cornerRadius = 22;
+    b.layer.cornerRadius = 22;      // 高度 44 → 真胶囊
     b.layer.cornerCurve = kCACornerCurveContinuous;
     b.contentEdgeInsets = UIEdgeInsetsMake(11, 22, 11, 22);
 }
@@ -69,7 +69,7 @@
     b.backgroundColor = [UIColor colorWithWhite:0.97 alpha:1];
     [b setTitleColor:[self ink] forState:UIControlStateNormal];
     b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    b.layer.cornerRadius = 22;
+    b.layer.cornerRadius = 22;      // 高度 44 → 真胶囊
     b.layer.cornerCurve = kCACornerCurveContinuous;
     b.contentEdgeInsets = UIEdgeInsetsMake(11, 22, 11, 22);
 }
@@ -78,7 +78,7 @@
     b.backgroundColor = [UIColor clearColor];
     [b setTitleColor:[self text] forState:UIControlStateNormal];
     b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    b.layer.cornerRadius = 16;
+    b.layer.cornerRadius = 15;      // 高度 30 → 真胶囊
     b.layer.cornerCurve = kCACornerCurveContinuous;
     b.layer.borderWidth = 1;
     b.layer.borderColor = [self outline].CGColor;

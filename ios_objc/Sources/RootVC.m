@@ -47,6 +47,8 @@
     UIImageView *_poster;
     NSString *_showPoster;
     NSString *_sessionSaleText;   // 票档右侧红字：开抢时间
+    NSString *_sessionShortText;  // 票档行中间的演出时间
+    UIButton *_sessionBtn;        // 场次下拉
     NSLayoutConstraint *_headLeadNarrow, *_headTrailNarrow, *_metaLeadNarrow, *_metaTrailNarrow;
     NSLayoutConstraint *_headLeadWide, *_headTrailWide, *_metaLeadWide, *_metaTrailWide;
     BOOL _submitting;                // 是否有提交在飞行中
@@ -138,7 +140,8 @@
     [Theme styleCapsuleDark:loginBtn];              // 与其他主操作统一：黑底白字
     loginBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     loginBtn.contentEdgeInsets = UIEdgeInsetsMake(8, 18, 8, 18);
-    loginBtn.layer.cornerRadius = 24;
+    loginBtn.layer.cornerRadius = 17;                 // 高度 34 → 真胶囊
+    [loginBtn.heightAnchor constraintEqualToConstant:34].active = YES;
     [loginBtn addTarget:self action:@selector(askLogin) forControlEvents:UIControlEventTouchUpInside];
     [top addSubview:loginBtn];
 
@@ -207,6 +210,8 @@
     _slabBtn.translatesAutoresizingMaskIntoConstraints = NO;
     [_slabBtn setTitle:@"启动监控" forState:UIControlStateNormal];
     [Theme styleCapsuleLight:_slabBtn];
+    _slabBtn.layer.cornerRadius = 22;                 // 高度 44 → 真胶囊
+    [_slabBtn.heightAnchor constraintEqualToConstant:44].active = YES;
     [_slabBtn addTarget:self action:@selector(toggleMonitor) forControlEvents:UIControlEventTouchUpInside];
     [_slab addSubview:_slabBtn];
 
@@ -321,6 +326,21 @@
     _listCount.textAlignment = NSTextAlignmentRight;
     [card addSubview:_listCount];
 
+    // 场次下拉（仅票档模式显示）
+    _sessionBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    _sessionBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [_sessionBtn setTitle:@"选择场次 ▾" forState:UIControlStateNormal];
+    _sessionBtn.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    _sessionBtn.titleLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    [_sessionBtn setTitleColor:[Theme text] forState:UIControlStateNormal];
+    _sessionBtn.backgroundColor = [Theme chip];
+    _sessionBtn.layer.cornerRadius = 15;
+    _sessionBtn.layer.cornerCurve = kCACornerCurveContinuous;
+    _sessionBtn.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 12);
+    _sessionBtn.hidden = YES;
+    [_sessionBtn addTarget:self action:@selector(pickSession) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:_sessionBtn];
+
     UIView *rule = [[UIView alloc] init];
     rule.translatesAutoresizingMaskIntoConstraints = NO;
     rule.backgroundColor = [Theme hairline];
@@ -340,7 +360,12 @@
         [_listHead.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
         [_listCount.centerYAnchor constraintEqualToAnchor:_listHead.centerYAnchor],
         [_listCount.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
-        [_listCount.leadingAnchor constraintEqualToAnchor:_listHead.trailingAnchor constant:8],
+        [_listCount.widthAnchor constraintEqualToConstant:26],
+
+        [_sessionBtn.centerYAnchor constraintEqualToAnchor:_listHead.centerYAnchor],
+        [_sessionBtn.trailingAnchor constraintEqualToAnchor:_listCount.leadingAnchor constant:-8],
+        [_sessionBtn.leadingAnchor constraintGreaterThanOrEqualToAnchor:_listHead.trailingAnchor constant:8],
+        [_sessionBtn.heightAnchor constraintEqualToConstant:30],
 
         [rule.topAnchor constraintEqualToAnchor:_listHead.bottomAnchor constant:10],
         [rule.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
@@ -428,6 +453,8 @@
     schedBtn.translatesAutoresizingMaskIntoConstraints = NO;
     [schedBtn setTitle:@"设定定时" forState:UIControlStateNormal];
     [Theme styleCapsuleDark:schedBtn];
+    schedBtn.layer.cornerRadius = 22;                 // 高度 44 → 真胶囊
+    [schedBtn.heightAnchor constraintEqualToConstant:44].active = YES;
     [schedBtn addTarget:self action:@selector(askSchedule) forControlEvents:UIControlEventTouchUpInside];
 
     UILabel *schedLabel = [self metaLabel:@"未设定"];
@@ -590,7 +617,9 @@
 
     if (_tableMode == 0) {
         NSDictionary *d = _shows[ip.row];
+        cell.textLabel.attributedText = nil;
         cell.textLabel.text = d[@"showName"];
+        self->_sessionBtn.hidden = YES;
         id vo = d[@"minOriginalPriceVO"];
         NSString *price = [vo isKindOfClass:[NSDictionary class]] ? vo[@"yuanNum"] : @"";
         NSString *st = d[@"showStatus"] ?: @"";
@@ -599,7 +628,26 @@
         if (hideTag) hideTag.hidden = YES;
     } else {
         NSDictionary *d = _plans[ip.row];
-        cell.textLabel.text = [NSString stringWithFormat:@"%@   可购 %@", d[@"seatPlanName"] ?: @"", d[@"canBuyCount"] ?: @0];
+        // 三段：票档名 · 演出时间 · 可购 N
+        NSString *nameStr = [NSString stringWithFormat:@"%@", d[@"seatPlanName"] ?: @""];
+        NSString *timeStr = _sessionShortText.length ? _sessionShortText : @"";
+        NSString *buyStr = [NSString stringWithFormat:@"可购 %@", d[@"canBuyCount"] ?: @0];
+
+        NSMutableAttributedString *as = [[NSMutableAttributedString alloc] init];
+        [as appendAttributedString:[[NSAttributedString alloc]
+            initWithString:nameStr attributes:@{NSFontAttributeName: [Theme itemTitle],
+                                                NSForegroundColorAttributeName: [Theme ink]}]];
+        if (timeStr.length) {
+            [as appendAttributedString:[[NSAttributedString alloc]
+                initWithString:[NSString stringWithFormat:@"  %@  ", timeStr]
+                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12],
+                                 NSForegroundColorAttributeName: [Theme secondary]}]];
+        }
+        [as appendAttributedString:[[NSAttributedString alloc]
+            initWithString:buyStr attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
+                                               NSForegroundColorAttributeName: [Theme ink]}]];
+        cell.textLabel.attributedText = as;
+        cell.textLabel.numberOfLines = 1;
         cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · ¥%@", d[@"seatPlanId"] ?: @"", d[@"originalPrice"] ?: @""];
 
         // 右侧红字：开抢时间（黑框位置）
@@ -612,7 +660,7 @@
             tag.textColor = [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0];
             tag.textAlignment = NSTextAlignmentRight;
             [tag setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                          forAxis:UILayoutConstraintAxisHorizontal];
+                                                 forAxis:UILayoutConstraintAxisHorizontal];
             [cell.contentView addSubview:tag];
             [NSLayoutConstraint activateConstraints:@[
                 [tag.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-4],
@@ -621,8 +669,6 @@
         }
         tag.hidden = NO;
         tag.text = _sessionSaleText.length ? _sessionSaleText : @"";
-        // 标题别被红字压住
-        cell.textLabel.numberOfLines = 1;
     }
     return cell;
 }
@@ -679,6 +725,12 @@
     _sessionId = s[@"bizShowSessionId"];
     _sessionName = s[@"sessionName"];
     _sessionSaleText = nil;
+    _sessionShortText = [self shortTime:_sessionName];
+    if (_sessionName.length) {
+        [_sessionBtn setTitle:[NSString stringWithFormat:@"%@ ▾", _sessionShortText ?: _sessionName]
+                     forState:UIControlStateNormal];
+        _sessionBtn.hidden = NO;
+    }
     [self refreshSlab];
     [self log:@"场次 %@", _sessionName];
 
@@ -703,12 +755,28 @@
             if (err) { [self log:@"票档失败 %@", err.localizedDescription]; return; }
             self->_plans = items; self->_tableMode = 1;
             self->_listHead.text = @"票档";
+            self->_sessionBtn.hidden = (self->_sessionName.length == 0);
             self->_listCount.text = [NSString stringWithFormat:@"%lu", (unsigned long)items.count];
             [self->_table reloadData];
             [self log:@"票档 %lu 个", (unsigned long)items.count];
             [self reloadAudiences];
         });
     }];
+}
+
+// "2026-12-31 周四 21:20" → "12-31 21:20"
+- (NSString *)shortTime:(NSString *)s {
+    if (!s.length) return @"";
+    NSString *datePart = nil, *timePart = nil;
+    NSArray *toks = [s componentsSeparatedByString:@" "];
+    for (NSString *t in toks) {
+        if ([t containsString:@"-"] && t.length >= 8 && !datePart) datePart = t;
+        if ([t containsString:@":"] && !timePart) timePart = t;
+    }
+    if (datePart.length >= 10 && timePart.length >= 5) {
+        return [NSString stringWithFormat:@"%@ %@", [datePart substringFromIndex:5], timePart];
+    }
+    return s;
 }
 
 - (void)pickSession {
@@ -763,6 +831,8 @@
         [b setTitle:a[@"name"] ?: @"-" forState:UIControlStateNormal];
         if (on) [Theme styleCapsuleDark:b];
         else [Theme styleCapsuleOutline:b];
+        b.layer.cornerRadius = 15;                    // 高度 30 → 真胶囊
+        [b.heightAnchor constraintEqualToConstant:30].active = YES;
         b.tag = [_audiences indexOfObject:a];
         [b addTarget:self action:@selector(toggleAud:) forControlEvents:UIControlEventTouchUpInside];
         [_audRow addArrangedSubview:b];
