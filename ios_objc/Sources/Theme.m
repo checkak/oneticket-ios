@@ -24,6 +24,7 @@
 + (UIColor *)badgeSand { return [self hex:0xE8DAC2]; }
 + (UIColor *)badgeSage { return [self hex:0xBDD0C2]; }
 + (UIColor *)badgeMist { return [self hex:0xCAD6E2]; }
++ (UIColor *)runningBlue { return [self hex:0x3B2ECC]; }
 
 + (UIFont *)display { return [UIFont systemFontOfSize:38 weight:UIFontWeightBold]; }
 + (UIFont *)slabHeadline { return [UIFont systemFontOfSize:25 weight:UIFontWeightBold]; }

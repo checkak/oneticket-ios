@@ -23,6 +23,7 @@
 + (UIColor *)badgeSand;      // #E8DAC2
 + (UIColor *)badgeSage;      // #BDD0C2
 + (UIColor *)badgeMist;      // #CAD6E2
++ (UIColor *)runningBlue;    // #3B2ECC 运行中按钮色
 
 // ---- 字号 ----
 + (UIFont *)display;        // 40 bold，页面大标题（中文用「。」收尾）

@@ -117,7 +117,7 @@
 
     UILabel *title = [[UILabel alloc] init];
     title.translatesAutoresizingMaskIntoConstraints = NO;
-    title.text = @"今日监控。";
+    title.text = @"今日监控";
     title.font = [Theme display];
     title.textColor = [Theme ink];
     [top addSubview:title];
@@ -264,7 +264,7 @@
 
     _listHead = [[UILabel alloc] init];
     _listHead.translatesAutoresizingMaskIntoConstraints = NO;
-    _listHead.text = @"演出。";
+    _listHead.text = @"演出";
     _listHead.font = [Theme sectionHead];
     _listHead.textColor = [Theme ink];
     [card addSubview:_listHead];
@@ -319,7 +319,7 @@
 
     UILabel *head = [[UILabel alloc] init];
     head.translatesAutoresizingMaskIntoConstraints = NO;
-    head.text = @"观演人。";
+    head.text = @"观演人";
     head.font = [Theme sectionHead];
     head.textColor = [Theme ink];
     [card addSubview:head];
@@ -360,7 +360,7 @@
 
     UILabel *head = [[UILabel alloc] init];
     head.translatesAutoresizingMaskIntoConstraints = NO;
-    head.text = @"监控参数。";
+    head.text = @"监控参数";
     head.font = [Theme sectionHead];
     head.textColor = [Theme ink];
     [card addSubview:head];
@@ -581,7 +581,7 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             if (err) { [self log:@"搜索失败 %@", err.localizedDescription]; return; }
             self->_shows = items; self->_tableMode = 0;
-            self->_listHead.text = @"演出。";
+            self->_listHead.text = @"演出";
             self->_listCount.text = [NSString stringWithFormat:@"%lu", (unsigned long)items.count];
             [self->_table reloadData];
             [self log:@"得到 %lu 条", (unsigned long)items.count];
@@ -598,7 +598,7 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             if (err) { [self log:@"票档失败 %@", err.localizedDescription]; return; }
             self->_plans = items; self->_tableMode = 1;
-            self->_listHead.text = @"票档。";
+            self->_listHead.text = @"票档";
             self->_listCount.text = [NSString stringWithFormat:@"%lu", (unsigned long)items.count];
             [self->_table reloadData];
             [self log:@"票档 %lu 个", (unsigned long)items.count];
@@ -818,6 +818,9 @@
     [_timer invalidate];
     [self log:@"监控已启动 间隔 %ldms 阈值 %ld 观演人 %lu",
           (long)_intervalMs, (long)_threshold, (unsigned long)_pickedAud.count];
+    // 运行中：按钮切靛蓝底 + 白字，一眼可辨
+    _slabBtn.backgroundColor = [Theme runningBlue];
+    [_slabBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     [_slabBtn setTitle:@"停止监控" forState:UIControlStateNormal];
     _timer = [NSTimer scheduledTimerWithTimeInterval:_intervalMs / 1000.0
                                              target:self selector:@selector(tick)
@@ -826,6 +829,8 @@
 
 - (void)stopMonitor {
     [_timer invalidate]; _timer = nil;
+    _slabBtn.backgroundColor = [UIColor colorWithWhite:0.97 alpha:1];
+    [_slabBtn setTitleColor:[Theme ink] forState:UIControlStateNormal];
     [_slabBtn setTitle:@"启动监控" forState:UIControlStateNormal];
     [self log:@"监控已停止"];
 }
@@ -891,7 +896,32 @@
 
 - (void)clearLog {
     [_logs removeAllObjects];
-    _log.text = @"";
+    _log.attributedText = [[NSAttributedString alloc] initWithString:@""];
+}
+
+// 日志按操作类型着色（深色底上的淡彩，不用黑/暗色）
+// 0 常规 → 92% 白 ｜ 1 成功 → sage ｜ 2 警示 → sand ｜ 3 操作 → mist ｜ 4 错误 → lavender
+- (NSInteger)logKindOf:(NSString *)s {
+    if ([s containsString:@"失败"] || [s containsString:@"错误"] || [s containsString:@"0 位"]
+        || [s containsString:@"业务码"] || [s containsString:@"被拦"] || [s containsString:@"invalid"]
+        || [s containsString:@"Invalid"] || [s containsString:@"未加载"]) return 2;
+    if ([s containsString:@"成功"] || [s containsString:@"已选"] || [s containsString:@"观演人 "]
+        || [s containsString:@"已设定"] || [s containsString:@"已启动"] || [s containsString:@"已加载"]
+        || [s containsString:@"已停止"] || [s containsString:@"已复制"] || [s containsString:@"已撤销"]) return 1;
+    if ([s containsString:@"搜索"] || [s containsString:@"加载"] || [s containsString:@"场次"]
+        || [s containsString:@"票档"] || [s containsString:@"选中"] || [s containsString:@"拉取"]
+        || [s containsString:@"提交订单"] || [s containsString:@"定时"]) return 3;
+    return 0;
+}
+
+- (UIColor *)logColorOf:(NSInteger)kind {
+    switch (kind) {
+        case 1: return [Theme badgeSage];       // #BDD0C2 成功
+        case 2: return [Theme badgeSand];       // #E8DAC2 警示
+        case 3: return [Theme badgeMist];       // #CAD6E2 操作
+        case 4: return [Theme badgeLavender];   // #B49BE6 错误
+        default: return [UIColor colorWithWhite:0.92 alpha:1];
+    }
 }
 
 - (void)log:(NSString *)fmt, ... {
@@ -900,10 +930,19 @@
     va_end(ap);
     NSDateFormatter *f = [[NSDateFormatter alloc] init];
     f.dateFormat = @"HH:mm:ss";
-    [_logs addObject:[NSString stringWithFormat:@"[%@] %@", [f stringFromDate:[NSDate date]], s]];
+    NSString *line = [NSString stringWithFormat:@"[%@] %@", [f stringFromDate:[NSDate date]], s];
+    [_logs addObject:line];
     if (_logs.count > 200) [_logs removeObjectAtIndex:0];
-    _log.text = [_logs componentsJoinedByString:@"\n"];
-    if (_log.text.length) [_log scrollRangeToVisible:NSMakeRange(_log.text.length - 1, 1)];
+
+    NSInteger kind = [self logKindOf:s];
+    NSMutableAttributedString *as =
+        [[NSMutableAttributedString alloc] initWithAttributedString:
+            (_log.attributedText ?: [[NSAttributedString alloc] initWithString:@""])];
+    [as appendAttributedString:[[NSAttributedString alloc] initWithString:[line stringByAppendingString:@"\n"]
+        attributes:@{NSForegroundColorAttributeName: [self logColorOf:kind],
+                     NSFontAttributeName: [Theme mono]}]];
+    _log.attributedText = as;
+    if (as.length) [_log scrollRangeToVisible:NSMakeRange(as.length - 1, 1)];
 }
 
 @end
