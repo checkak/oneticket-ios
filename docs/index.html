@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="壹票达助手">
+<title>壹票达助手</title>
+<style>
+:root{--red:#e8461e;--green:#2e9e48;--bg:#f5f6f8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:14px/1.5 -apple-system,"PingFang SC",sans-serif;background:var(--bg);color:#222;padding-bottom:64px}
+header{background:var(--red);color:#fff;padding:14px 12px;text-align:center;font-weight:700;font-size:17px;position:sticky;top:0;z-index:9}
+.tabs{display:flex;background:#fff;border-bottom:1px solid #e5e5e5;position:sticky;top:50px;z-index:8}
+.tabs div{flex:1;text-align:center;padding:10px;color:#666}
+.tabs div.on{color:var(--red);font-weight:600;border-bottom:2px solid var(--red)}
+section{padding:12px}
+.card{background:#fff;border-radius:10px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+input,button,textarea{font:inherit}
+input,textarea{width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;background:#fff}
+button{padding:10px 14px;border:0;border-radius:8px;background:var(--red);color:#fff;font-weight:600}
+button.ghost{background:#eee;color:#333}
+button.ok{background:var(--green)}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.row>*{flex:1}
+.small{font-size:12px;color:#888}
+.item{padding:10px;border-bottom:1px solid #f0f0f0;cursor:pointer}
+.item:last-child{border:0}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;background:#eee;color:#666;margin-left:6px}
+.tag.green{background:#e6f7ea;color:#1d7a37}
+.tag.orange{background:#fff2e6;color:#c25e00}
+.sum{font-size:12px;color:#666;margin-top:2px}
+.log{font:11px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;max-height:280px;overflow:auto;background:#111;color:#0f0;padding:10px;border-radius:8px}
+.pill{display:inline-block;padding:2px 8px;border-radius:20px;font-size:12px;background:#eee}
+.pill.on{background:#e6f7ea;color:#1d7a37}
+</style>
+</head>
+<body>
+<header>🏮 壹票达助手</header>
+<div class="tabs">
+  <div class="on" data-tab="home">首页</div>
+  <div data-tab="monitor">监控</div>
+  <div data-tab="login">登录</div>
+</div>
+
+<section id="home">
+  <div class="card">
+    <div class="row">
+      <input id="kw" placeholder="搜索演出 / 艺人" value="音乐会">
+      <button style="flex:0 0 76px" onclick="doSearch()">搜索</button>
+    </div>
+    <div id="results"></div>
+  </div>
+  <div class="card" id="detailCard" style="display:none">
+    <div id="showName" style="font-weight:600;margin-bottom:6px"></div>
+    <div class="small" id="showMeta"></div>
+    <div style="margin:10px 0 4px;font-weight:600">场次</div>
+    <div id="sessions"></div>
+    <div style="margin:10px 0 4px;font-weight:600">票档 / 可购数量</div>
+    <div id="plans"></div>
+  </div>
+</section>
+
+<section id="monitor" style="display:none">
+  <div class="card">
+    <div class="small" id="taskInfo">未选择演出</div>
+    <div class="row" style="margin-top:10px">
+      <label>阈值<input id="thr" type="number" value="1" min="1"></label>
+      <label>间隔ms<input id="iv" type="number" value="1000" min="300" step="100"></label>
+    </div>
+    <div class="row">
+      <label style="display:flex;align-items:center;gap:6px"><input id="auto" type="checkbox" style="width:auto"> 自动下单</label>
+    </div>
+    <button id="btnRun" class="ok" style="width:100%" onclick="toggleMonitor()">▶ 启动监控</button>
+    <div class="small" id="orderInfo" style="margin-top:8px"></div>
+  </div>
+  <div class="card"><div class="log" id="log"></div></div>
+</section>
+
+<section id="login" style="display:none">
+  <div class="card">
+    <div>登录状态：<span id="authState" class="pill">未登录</span></div>
+    <div class="small" style="margin:8px 0">把小程序抓到的请求（cURL / 原始 header）粘进来，自动解析 access-token 与 Cookie。</div>
+    <textarea id="curl" rows="6" placeholder="curl 'https://crld.caiyicloud.com/...' -H 'access-token: eyJ0eXAi...' -H 'Cookie: acw_tc=...'"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button onclick="importCurl()">解析并保存</button>
+      <button class="ghost" onclick="clearAuth()">清空</button>
+    </div>
+  </div>
+  <div class="card">
+    <div style="font-weight:600;margin-bottom:6px">或者直接填 token</div>
+    <input id="tok" placeholder="access-token">
+    <input id="ck" placeholder="Cookie（可留空）" style="margin-top:8px">
+    <button style="margin-top:8px;width:100%" onclick="saveAuth()">保存</button>
+  </div>
+</section>
+
+<script>
+const GW='https://crld.caiyicloud.com';
+const C={currency:'CNY',lang:'zh',terminalSrc:'WEIXIN_MINI',utcOffset:'480',ver:'4.71.9',
+  src:'weixin_mini',merchantId:'6942616f50ef5900011a1d2e',appId:'wx70c418a86bc52a9f',
+  cityId:'BL1132',siteId:'6a4213e529259500017a12a3'};
+const UA='Mozilla/5.0 (iPhone; CPU iPhone OS 16_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.44 miniProgram/wx70c418a86bc52a9f';
+let AUTH=JSON.parse(localStorage.getItem('auth')||'{"token":"","cookie":""}');
+let SHOW=null,SESSION=null,PLANS=[],TIMER=null;
+
+function log(s){const el=document.getElementById('log');
+  el.textContent+=`[${new Date().toLocaleTimeString('zh-CN',{hour12:false})}] ${s}\n`;el.scrollTop=el.scrollHeight;}
+function qs(o){return Object.entries(o).map(([k,v])=>`${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');}
+
+async function api(path,opt={}){
+  const url=GW+path+'?'+qs({...C,...(opt.params||{})});
+  const h={'access-token':AUTH.token,'User-Agent':UA,'content-type':'application/json',
+           'referer':'https://crld.caiyicloud.com/'};
+  if(AUTH.cookie) h['Cookie']=AUTH.cookie;
+  const r=await fetch(url,{method:opt.method||'GET',headers:h,
+    body:opt.body?JSON.stringify(opt.body):undefined,credentials:'include'});
+  const txt=await r.text();
+  if(r.status!==200) throw new Error(`HTTP ${r.status} ${txt.slice(0,60)}`);
+  return JSON.parse(txt);
+}
+
+// ---------- 登录 ----------
+function saveAuth(){
+  AUTH.token=document.getElementById('tok').value.trim();
+  AUTH.cookie=document.getElementById('ck').value.trim();
+  localStorage.setItem('auth',JSON.stringify(AUTH));renderAuth();
+}
+function importCurl(){
+  const t=document.getElementById('curl').value;
+  let tok='',ck='';
+  let m=t.match(/access-token:\s*([^\s'"]+)/i); if(m) tok=m[1];
+  if(!tok){m=t.match(/access-token=([^&'"\s]+)/i); if(m) tok=decodeURIComponent(m[1]);}
+  m=t.match(/cookie:\s*([^\n'"]+)/i); if(m) ck=m[1].trim();
+  if(!tok){alert('没找到 access-token');return;}
+  AUTH.token=tok;if(ck)AUTH.cookie=ck;
+  localStorage.setItem('auth',JSON.stringify(AUTH));renderAuth();
+  log('登录成功，token 已保存');
+}
+function clearAuth(){AUTH={token:'',cookie:''};localStorage.setItem('auth',JSON.stringify(AUTH));renderAuth();}
+function renderAuth(){
+  const el=document.getElementById('authState');
+  el.textContent=AUTH.token?'已登录':'未登录';
+  el.className='pill'+(AUTH.token?' on':'');
+  document.getElementById('tok').value=AUTH.token;
+}
+
+// ---------- 搜索 ----------
+async function doSearch(){
+  const kw=document.getElementById('kw').value.trim();
+  const box=document.getElementById('results');box.innerHTML='加载中...';
+  try{
+    const j=await api('/cyy_gatewayapi/home/pub/v3/show_list/search',
+      {params:{keyword:kw,length:'20',offset:'0',pageType:'SEARCH_PAGE',backendCategoryCode:'ALL'}});
+    const arr=(j.data&&j.data.searchData)||[];
+    box.innerHTML=arr.map(r=>{
+      const price=(r.minOriginalPriceVO&&r.minOriginalPriceVO.yuanNum)||'';
+      const st=r.showStatus||'';
+      return `<div class="item" onclick='loadShow(${JSON.stringify(r.showId)},${JSON.stringify(r.showName||'').replace(/'/g,"\\'")})'>
+        <div>${r.showName}<span class="tag ${st==='ONSALE'?'green':'orange'}">${st}</span></div>
+        <div class="sum">¥${price} · ${r.showDate||''} · ${r.cityName||''}</div></div>`;
+    }).join('')||'无结果';
+    log(`搜索「${kw}」得到 ${arr.length} 条`);
+  }catch(e){box.textContent='失败：'+e.message;log('搜索失败 '+e.message);}
+}
+
+async function loadShow(showId,name){
+  SHOW={showId,name};document.getElementById('detailCard').style.display='block';
+  document.getElementById('showName').textContent=name;
+  document.getElementById('taskInfo').textContent='当前任务：'+name;
+  try{
+    const ss=await api(`/cyy_gatewayapi/show/pub/v5/show/${showId}/sessions`,{params:{source:'FROM_QUICK_ORDER'}});
+    const list=(ss.data||[]);
+    document.getElementById('sessions').innerHTML=list.map((s,i)=>
+      `<div class="item" onclick='pickSession(${i})'>${s.sessionName}
+        <span class="tag">限购${s.limitation||0}</span></div>`).join('');
+    window._SESSIONS=list;
+    if(list.length) pickSession(0);
+  }catch(e){log('场次失败 '+e.message);}
+}
+
+async function pickSession(i){
+  SESSION=window._SESSIONS[i];
+  try{
+    const j=await api(`/cyy_gatewayapi/show/pub/v5/show/${SHOW.showId}/session/${SESSION.bizShowSessionId}/seat_plans`,
+      {params:{source:'FROM_QUICK_ORDER'}});
+    PLANS=(j.data&&j.data.seatPlans)||[];
+    document.getElementById('plans').innerHTML=PLANS.map(p=>{
+      const ok=p.canBuyCount>0&&!p.isStopSale;
+      return `<div class="item"><div>${p.seatPlanName}
+        <span class="tag ${ok?'green':'orange'}">可购${p.canBuyCount||0}</span></div>
+        <div class="sum">¥${p.originalPrice} · 限购${p.limitation||0} · ${p.seatPlanId}</div></div>`;
+    }).join('');
+    log(`${SESSION.sessionName} 票档 ${PLANS.length} 个`);
+  }catch(e){log('票档失败 '+e.message);}
+}
+
+// ---------- 监控 ----------
+function toggleMonitor(){
+  const btn=document.getElementById('btnRun');
+  if(TIMER){clearInterval(TIMER);TIMER=null;btn.textContent='▶ 启动监控';btn.className='ok';log('监控已停止');return;}
+  if(!SHOW||!SESSION){alert('先选演出和场次');return;}
+  const iv=Math.max(parseInt(document.getElementById('iv').value||'1000',10),300);
+  btn.textContent='■ 停止监控';btn.className='';
+  log(`监控已启动（间隔 ${iv}ms 阈值 ${document.getElementById('thr').value}）`);
+  let fired=new Set();
+  TIMER=setInterval(async()=>{
+    try{
+      const j=await api(`/cyy_gatewayapi/show/pub/v5/show/${SHOW.showId}/session/${SESSION.bizShowSessionId}/seat_plans`,
+        {params:{source:'FROM_QUICK_ORDER'}});
+      const plans=(j.data&&j.data.seatPlans)||[];
+      const thr=parseInt(document.getElementById('thr').value||'1',10);
+      for(const p of plans){
+        if(p.canBuyCount>=thr&&!p.isStopSale&&!fired.has(p.seatPlanId)){
+          fired.add(p.seatPlanId);
+          log(`${p.seatPlanName} 可购 ${p.canBuyCount} 张，提交订单...`);
+          if(document.getElementById('auto').checked){ await submit(p); }
+        }
+      }
+    }catch(e){log('轮询失败 '+e.message);}
+  },iv);
+}
+
+async function submit(p){
+  const price=p.originalPrice.toFixed(2);
+  const body={src:'weixin_mini',merchantId:C.merchantId,ver:C.ver,appId:C.appId,
+    addressParam:{},locationParam:{locationCityId:C.cityId,bsCityId:C.cityId},
+    paymentParam:{totalAmount:price,payAmount:price},
+    priceItemParams:[{applyTickets:[],priceItemName:'票款总额',priceItemVal:price,
+      priceItemType:'TICKET_FEE',priceItemSpecies:'SEAT_PLAN',direction:'INCREASE',
+      priceDisplay:'¥'+Math.round(p.originalPrice)}],
+    orders:[{items:[{sku:{skuId:p.seatPlanId,skuType:'SINGLE',ticketPrice:price,qty:1,
+      ticketItems:[{id:'',groupId:'default',audienceId:''}]},
+      spu:{showId:SHOW.showId,sessionId:SESSION.bizShowSessionId,
+        promotionVersionHash:'EMPTY_PROMOTION_HASH',addPromoVersionHash:'EMPTY_PROMOTION_HASH'},
+      deliverMethod:'E_TICKET'}],
+      priorityId:'',sourceOrderId:'',addPurchasePromotionId:'',scene:'NORMAL',
+      exchangeRate:1,clientCurrency:'CNY',many2OneAudience:{},orderSource:'COMMON',groupId:'default'}],
+    scene:'NORMAL',clientCurrency:'CNY',orderFrom:'DEFAULT'};
+  try{
+    const url=GW+'/cyy_gatewayapi/trade/buyer/order/cart/v1/create_order?'+qs(C);
+    const r=await fetch(url,{method:'POST',credentials:'include',
+      headers:{'access-token':AUTH.token,'User-Agent':UA,'content-type':'application/json','referer':'https://crld.caiyicloud.com/',
+               ...(AUTH.cookie?{'Cookie':AUTH.cookie}:{})},
+      body:JSON.stringify(body)});
+    const t=await r.text();
+    document.getElementById('orderInfo').textContent=`下单返回 ${r.status} ${t.slice(0,60)}`;
+    log(r.status===200?`✅ 下单成功 ${t.slice(0,60)}`:`⚠️ 被拦 ${r.status} ${t.slice(0,20)}`);
+  }catch(e){log('下单失败 '+e.message);}
+}
+
+// ---------- Tab ----------
+document.querySelectorAll('.tabs div').forEach(d=>d.onclick=()=>{
+  document.querySelectorAll('.tabs div').forEach(x=>x.classList.remove('on'));
+  d.classList.add('on');
+  ['home','monitor','login'].forEach(t=>{
+    document.getElementById(t).style.display=(t===d.dataset.tab)?'block':'none';
+  });
+});
+renderAuth();
+</script>
+</body>
+</html>
