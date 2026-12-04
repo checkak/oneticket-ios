@@ -7,8 +7,9 @@ SDK="${SDK:-/opt/sdks/iPhoneOS16.5.sdk}"
 OUT="$HERE/build"
 APP="$OUT/OneTicket.app"
 TARGET="arm64-apple-ios15.0"
+SDKVER="$(basename "$SDK" | sed -e 's/iPhoneOS//' -e 's/\.sdk//')"
 
-echo "== SDK: $SDK"
+echo "== SDK: $SDK  (sdkver=$SDKVER)"
 [ -d "$SDK" ] || { echo "SDK 不存在：$SDK"; exit 1; }
 
 LD64=""
@@ -24,6 +25,9 @@ else
   LDARG="-fuse-ld=lld"
 fi
 
+# Linux 上的 clang 不会给 Mach-O 链接器补 -arch / -platform_version，这里手动喂
+LDFLAGS_EXTRA="-Wl,-arch,arm64 -Wl,-platform_version,ios,15.0,$SDKVER -Wl,-syslibroot,$SDK -Wl,-dead_strip"
+
 mkdir -p "$APP"
 rm -f "$APP/OneTicket"
 
@@ -38,7 +42,7 @@ clang -target "$TARGET" \
       $SRCS \
       -framework UIKit -framework Foundation -framework CoreGraphics \
       $LDARG \
-      -Wl,-dead_strip
+      $LDFLAGS_EXTRA
 set +x
 
 cp "$HERE/Info.plist" "$APP/Info.plist"
