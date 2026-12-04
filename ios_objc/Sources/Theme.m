@@ -85,6 +85,8 @@
 }
 
 + (void)addBasaltGradient:(UIView *)v {
+    // 兜底底色：即使渐变层还没铺上，也不会露出浅色背景导致白字看不见
+    v.backgroundColor = [self basaltMid];
     CAGradientLayer *g = [CAGradientLayer layer];
     g.colors = @[(id)[self basaltTop].CGColor,
                  (id)[self basaltMid].CGColor,

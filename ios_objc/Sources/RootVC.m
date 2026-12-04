@@ -92,21 +92,22 @@
         [_stack.widthAnchor constraintEqualToAnchor:_scroll.widthAnchor constant:-2 * [Theme pageMargin]],
     ]];
 
-    [self log:@"壹票达助手 v1.4  Token %@", [API shared].token.length ? @"已加载" : @"未加载"];
+    [self log:@"壹票达助手 v1.9  Token %@", [API shared].token.length ? @"已加载" : @"未加载"];
+    [self refreshSlab];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    if (_slab) {
-        for (CALayer *l in _slab.layer.sublayers) {
-            if ([l.name isEqualToString:@"basalt"]) l.frame = _slab.bounds;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (UIView *v in @[_slab ?: [UIView new], _logCard ?: [UIView new]]) {
+        for (CALayer *l in v.layer.sublayers) {
+            if ([l.name isEqualToString:@"basalt"]) {
+                l.frame = v.bounds;
+            }
         }
     }
-    if (_logCard) {
-        for (CALayer *l in _logCard.layer.sublayers) {
-            if ([l.name isEqualToString:@"basalt"]) l.frame = _logCard.bounds;
-        }
-    }
+    [CATransaction commit];
 }
 
 #pragma mark - 顶部
@@ -864,7 +865,14 @@
 
 #pragma mark - 渲染
 - (void)refreshSlab {
-    _slabHead.text = _showName.length ? [NSString stringWithFormat:@"%@。", _showName] : @"还没有选演出。";
+    if (_showName.length) {
+        _slabHead.text = [NSString stringWithFormat:@"%@。", _showName];
+        _slabHead.textColor = [UIColor whiteColor];
+    } else {
+        _slabHead.text = @"还没有选演出。";
+        // 占位文案用 42% 白，避免在深色板上过亮刺眼
+        _slabHead.textColor = [UIColor colorWithWhite:1 alpha:0.42];
+    }
     NSMutableArray *parts = [NSMutableArray array];
     if (_sessionName) [parts addObject:_sessionName];
     if (_pickedAud.count) [parts addObject:[NSString stringWithFormat:@"观演人 %lu 位", (unsigned long)_pickedAud.count]];
