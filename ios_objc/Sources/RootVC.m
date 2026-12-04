@@ -1,6 +1,7 @@
 #import "RootVC.h"
 #import "API.h"
 #import "LoginWebVC.h"
+#import "ScheduleVC.h"
 
 @interface RootVC () {
     UITableView *_table;
@@ -185,8 +186,34 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"📋 粘贴 cURL / token"
                                              style:UIAlertActionStyleDefault
                                            handler:^(UIAlertAction *a) { [self askPasteLogin]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"⤴️ 导出当前 token"
+                                             style:UIAlertActionStyleDefault
+                                           handler:^(UIAlertAction *a) { [self exportToken]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)exportToken {
+    NSString *tk = [API shared].token ?: @"";
+    NSString *ck = [API shared].cookie ?: @"";
+    NSString *msg = [NSString stringWithFormat:@"token：%lu 字符\n%@\n\nCookie：%lu 字符\n%@",
+                     (unsigned long)tk.length, tk.length ? tk : @"(空)",
+                     (unsigned long)ck.length, ck.length ? ck : @"(空)"];
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"导出 token"
+        message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [ac addAction:[UIAlertAction actionWithTitle:@"复制 token" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *a) {
+        [UIPasteboard generalPasteboard].string = tk;
+        [self log:@"token 已复制到剪贴板（%lu 字符）", (unsigned long)tk.length];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"复制 token+Cookie" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *a) {
+        [UIPasteboard generalPasteboard].string =
+            [NSString stringWithFormat:@"access-token: %@\nCookie: %@", tk, ck];
+        [self log:@"token + cookie 已复制到剪贴板"];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:ac animated:YES completion:nil];
 }
 
 - (void)openWebLogin {
@@ -230,9 +257,13 @@
 - (void)loadAudiences {
     [[API shared] audiences:^(NSArray *items, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (err) { [self log:@"观演人失败 %@", err.localizedDescription]; return; }
+            if (err) { [self log:@"观演人接口错误 %@", err.localizedDescription]; return; }
             self->_audiences = items;
-            [self log:@"观演人 %lu 位", (unsigned long)items.count];
+            if (items.count == 0) {
+                [self log:@"该账号暂无观演人：请到壹票达网页「我的 → 观演人」添加实名信息后再试"];
+            } else {
+                [self log:@"观演人 %lu 位", (unsigned long)items.count];
+            }
             [self refreshHint];
         });
     }];
@@ -240,7 +271,7 @@
 
 - (void)showAudiences {
     if (_audiences.count == 0) {
-        [self log:@"还没取到观演人，先选一场演出"];
+        [self log:@"正在重新拉取观演人..."];
         [self loadAudiences];
         return;
     }
@@ -251,45 +282,36 @@
 
 #pragma mark - 定时
 - (void)askSchedule {
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"定时启动"
-        message:@"输入开售时间 HH:mm:ss（例 11:16:00），到点自动开始监控"
-        preferredStyle:UIAlertControllerStyleAlert];
-    [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"HH:mm:ss";
-        tf.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
-    }];
-    [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"撤销定时" style:UIAlertActionStyleDestructive
-        handler:^(UIAlertAction *a) {
-        [self->_clockTimer invalidate]; self->_clockTimer = nil;
-        self->_fireDate = nil;
-        [self log:@"定时已取消"];
-        [self refreshHint];
-    }]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"设定" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction *a) {
-        NSString *t = ac.textFields.firstObject.text ?: @"";
-        NSArray *p = [t componentsSeparatedByString:@":"];
-        if (p.count < 2) { [self log:@"格式错误，例 11:16:00"]; return; }
-        NSInteger h = [p[0] integerValue];
-        NSInteger m = [p[1] integerValue];
-        NSInteger s = p.count > 2 ? [p[2] integerValue] : 0;
-        NSCalendar *cal = [NSCalendar currentCalendar];
-        NSDateComponents *c = [cal components:(NSCalendarUnitYear|NSCalendarUnitMonth|NSCalendarUnitDay)
-                                      fromDate:[NSDate date]];
-        c.hour = h; c.minute = m; c.second = s;
-        NSDate *fire = [cal dateFromComponents:c];
-        if ([fire timeIntervalSinceNow] < 0) fire = [fire dateByAddingTimeInterval:86400];
-        self->_fireDate = fire;
-        [self log:@"定时已设定 %@", t];
-        [self refreshHint];
-        [self->_clockTimer invalidate];
-        self->_clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
-                                                             target:self
-                                                           selector:@selector(clockTick)
-                                                           userInfo:nil repeats:YES];
-    }]];
-    [self presentViewController:ac animated:YES completion:nil];
+    ScheduleVC *vc = [[ScheduleVC alloc] init];
+    vc.initialDate = _fireDate ?: [NSDate date];
+    __weak typeof(self) ws = self;
+    vc.onPick = ^(NSDate *fire) {
+        RootVC *me = ws; if (!me) return;
+        me->_fireDate = fire;
+        [me log:@"定时已设定 %@（到点自动开抢）", [me fmtTime:fire]];
+        [me refreshHint];
+        [me->_clockTimer invalidate];
+        me->_clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
+                                                           target:me
+                                                         selector:@selector(clockTick)
+                                                         userInfo:nil repeats:YES];
+        [me clockTick];
+    };
+    vc.onClear = ^{
+        RootVC *me = ws; if (!me) return;
+        [me->_clockTimer invalidate]; me->_clockTimer = nil;
+        me->_fireDate = nil;
+        [me log:@"定时已撤销"];
+        [me refreshHint];
+    };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (NSString *)fmtTime:(NSDate *)d {
+    NSDateFormatter *f = [[NSDateFormatter alloc] init];
+    f.dateFormat = @"HH:mm:ss";
+    return [f stringFromDate:d];
 }
 
 - (void)clockTick {

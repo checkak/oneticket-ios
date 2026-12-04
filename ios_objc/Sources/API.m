@@ -156,6 +156,14 @@ static NSString *const kUA = @"Mozilla/5.0 (iPhone; CPU iPhone OS 16_2 like Mac 
            method:@"GET" params:@{@"length": @"50", @"offset": @"0"} body:nil
        completion:^(id json, NSInteger code, NSString *raw, NSError *err) {
         if (err) { done(nil, err); return; }
+        if (code != 200) {
+            NSString *head = raw.length ? [raw substringToIndex:MIN((NSUInteger)60, raw.length)] : @"";
+            NSError *e = [NSError errorWithDomain:@"API" code:code
+                                        userInfo:@{NSLocalizedDescriptionKey:
+                                                   [NSString stringWithFormat:@"HTTP %ld %@", (long)code, head]}];
+            done(nil, e);
+            return;
+        }
         id d = [json isKindOfClass:[NSDictionary class]] ? json[@"data"] : nil;
         done([d isKindOfClass:[NSArray class]] ? d : @[], nil);
     }];
