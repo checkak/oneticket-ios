@@ -673,6 +673,15 @@
 - (void)openWebLogin {
     LoginWebVC *vc = [[LoginWebVC alloc] init];
     __weak typeof(self) ws = self;
+    // hook 到的 /cyy_ 请求清单 → 打到日志，用来定位真实私有接口
+    vc.onDiag = ^(NSString *reqJson) {
+        NSData *d = [reqJson dataUsingEncoding:NSUTF8StringEncoding];
+        NSArray *arr = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        [ws log:@"抓到 %lu 条 /cyy_ 请求：", (unsigned long)arr.count];
+        for (NSString *line in arr) {
+            if ([line isKindOfClass:[NSString class]]) [ws log:@"  %@", line];
+        }
+    };
     vc.onDone = ^(NSString *token, NSString *cookie) {
         [API shared].token = token ?: @"";
         if (cookie.length) [API shared].cookie = cookie;
