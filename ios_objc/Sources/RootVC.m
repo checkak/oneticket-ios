@@ -43,6 +43,8 @@
     NSDate *_fireDate;
     NSMutableArray *_logs;
     NSMutableSet *_fired;
+    NSMutableDictionary *_lastTry;   // seatPlanId -> 上次提交时间（冷却用）
+    BOOL _submitting;                // 是否有提交在飞行中
 }
 @end
 
@@ -54,6 +56,7 @@
     self.view.backgroundColor = [Theme paper];
     _shows = @[]; _sessions = @[]; _plans = @[]; _audiences = @[];
     _pickedAud = [NSMutableSet set]; _logs = [NSMutableArray array]; _fired = [NSMutableSet set];
+    _lastTry = [NSMutableDictionary dictionary];
     _threshold = 1; _intervalMs = 1000; _tableMode = 0;
 
     [[WebBridge shared] attachTo:self.view];
@@ -863,29 +866,48 @@
                 me->_slabStock.text = [NSString stringWithFormat:@"可购 %@ 张 · %@",
                                        first[@"canBuyCount"] ?: @0, first[@"seatPlanName"] ?: @""];
             }
+            // 同一时间只跑一笔提交，避免异步并发把额度打满
+            if (me->_submitting) return;
+
             for (NSDictionary *p in items) {
                 NSInteger cnt = [p[@"canBuyCount"] integerValue];
                 BOOL stop = [p[@"isStopSale"] boolValue];
                 NSString *pid = p[@"seatPlanId"];
-                if (cnt >= me->_threshold && !stop && ![me->_fired containsObject:pid]) {
-                    [me->_fired addObject:pid];
-                    [me log:@"%@ 可购 %ld 张，提交订单...", p[@"seatPlanName"], (long)cnt];
-                    if (me->_autoSwitch.isOn) {
-                        NSArray *auds = [me->_pickedAud allObjects] ?: @[];
-                        [[API shared] createOrder:me->_showId session:me->_sessionId sku:pid
-                                            price:[p[@"originalPrice"] doubleValue]
-                                        audiences:auds
-                                       completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
-                            dispatch_async(dispatch_get_main_queue(), ^{
-                                NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
-                                NSString *cm = json[@"comments"] ?: @"";
-                                if (code == 200 && biz == 200) [me log:@"下单成功 %@", cm];
-                                else [me log:@"业务码 %ld %@", (long)biz, cm];
-                            });
-                        }];
-                        return;
-                    }
+                if (cnt < me->_threshold || stop) continue;
+
+                // 冷却：同一票档失败后隔 RETRY_GAP 秒再试（不再"只试一次"）
+                NSDate *last = me->_lastTry[pid];
+                if (last && -[last timeIntervalSinceNow] < 2.0) continue;
+                me->_lastTry[pid] = [NSDate date];
+
+                [me log:@"%@ 可购 %ld 张，提交订单...", p[@"seatPlanName"], (long)cnt];
+                if (!me->_autoSwitch.isOn) {
+                    [me log:@"（自动下单未开启，仅提示）"];
+                    continue;
                 }
+
+                me->_submitting = YES;
+                NSArray *auds = [me->_pickedAud allObjects] ?: @[];
+                [[API shared] createOrder:me->_showId session:me->_sessionId sku:pid
+                                    price:[p[@"originalPrice"] doubleValue]
+                                audiences:auds
+                               completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        me->_submitting = NO;
+                        NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
+                        NSString *cm = json[@"comments"] ?: @"";
+                        NSString *head = raw.length ? [raw substringToIndex:MIN((NSUInteger)260, raw.length)] : @"";
+                        if (code == 200 && biz == 200) {
+                            [me log:@"✅ 下单成功 %@", cm];
+                            [me log:@"%@", head];
+                            [me stopMonitor];
+                        } else {
+                            [me log:@"✗ 业务码 %ld %@", (long)biz, cm];
+                            [me log:@"%@", head];   // 完整返回，便于定位缺字段
+                        }
+                    });
+                }];
+                return;   // 一轮只提交一笔，其余等下一轮
             }
         });
     }];
