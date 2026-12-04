@@ -1,5 +1,6 @@
 #import "RootVC.h"
 #import "API.h"
+#import "LoginWebVC.h"
 
 @interface RootVC () {
     UITableView *_table;
@@ -175,6 +176,35 @@
 }
 
 - (void)askLogin {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"登录"
+        message:@"推荐用网页登录（自动带上 WAF cookie）；也可粘贴 cURL" 
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"🌐 网页登录（推荐）"
+                                             style:UIAlertActionStyleDefault
+                                           handler:^(UIAlertAction *a) { [self openWebLogin]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"📋 粘贴 cURL / token"
+                                             style:UIAlertActionStyleDefault
+                                           handler:^(UIAlertAction *a) { [self askPasteLogin]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)openWebLogin {
+    LoginWebVC *vc = [[LoginWebVC alloc] init];
+    __weak typeof(self) ws = self;
+    vc.onDone = ^(NSString *token, NSString *cookie) {
+        [API shared].token = token ?: @"";
+        if (cookie.length) [API shared].cookie = cookie;
+        [[API shared] saveAuth];
+        [ws log:@"网页登录成功，token %lu 字符 / cookie %lu 字符",
+             (unsigned long)[API shared].token.length, (unsigned long)[API shared].cookie.length];
+        [ws refreshHint];
+    };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)askPasteLogin {
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"登录"
         message:@"粘贴抓包 cURL（含 access-token）或直接贴 token"
         preferredStyle:UIAlertControllerStyleAlert];
@@ -188,6 +218,7 @@
         NSString *t = ac.textFields.firstObject.text ?: @"";
         if ([[API shared] importCurl:t]) {
             [self log:@"登录成功，token %lu 字符", (unsigned long)[API shared].token.length];
+            [self refreshHint];
         } else {
             [self log:@"解析失败：没找到 access-token"];
         }

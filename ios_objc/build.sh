@@ -40,7 +40,7 @@ clang -target "$TARGET" \
       -Wno-unused-variable \
       -o "$APP/OneTicket" \
       $SRCS \
-      -framework UIKit -framework Foundation -framework CoreGraphics \
+      -framework UIKit -framework Foundation -framework CoreGraphics -framework WebKit \
       $LDARG \
       $LDFLAGS_EXTRA
 set +x
