@@ -1,0 +1,40 @@
+name: build-ios-theos
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装工具链（clang / lld / ldid / zip）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld ldid zip curl
+          clang --version | head -2
+          ls /usr/bin/ld64.lld /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null || true
+
+      - name: 下载 iPhoneOS SDK
+        run: |
+          sudo mkdir -p /opt/sdks
+          curl -sL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz -o /tmp/sdks.tgz
+          ls -lh /tmp/sdks.tgz
+          sudo tar xzf /tmp/sdks.tgz -C /opt/sdks --strip-components=1
+          ls /opt/sdks | head -20
+
+      - name: 编译并打包
+        run: |
+          SDK_DIR=$(ls -d /opt/sdks/iPhoneOS*.sdk | sort -V | tail -1)
+          echo "使用 SDK: $SDK_DIR"
+          chmod +x ios_objc/build.sh
+          SDK="$SDK_DIR" bash ios_objc/build.sh
+
+      - name: 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: OneTicket-ipa
+          path: ios_objc/build/OneTicket.ipa
