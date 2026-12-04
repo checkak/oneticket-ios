@@ -153,29 +153,40 @@ static NSString *const kUA = @"Mozilla/5.0 (iPhone; CPU iPhone OS 16_2 like Mac 
 }
 
 - (void)audiences:(void (^)(NSArray *, NSString *, NSError *))done {
-    // ① 先走原生 HTTP
-    [self request:@"/cyy_gatewayapi/user/buyer/v3/user_audiences"
-           method:@"GET" params:@{@"length": @"50", @"offset": @"0"} body:nil
-       completion:^(id json, NSInteger code, NSString *raw, NSError *err) {
-        NSArray *arr = nil;
-        if ([json isKindOfClass:[NSDictionary class]]) {
-            id d = json[@"data"];
-            if ([d isKindOfClass:[NSArray class]]) arr = d;
-        }
-        if (arr.count > 0) { done(arr, @"http", nil); return; }
+    // 小程序接口校验小程序 token；H5 登录态可能只对 /cyy_buyerapi 生效
+    // → 依次探测候选路径，谁能取到数据就用谁
+    NSArray *paths = @[
+        @"/cyy_gatewayapi/user/buyer/v3/user_audiences",
+        @"/cyy_buyerapi/buyer/v1/user_audiences",
+        @"/cyy_gatewayapi/user/buyer/v1/user_audiences",
+        @"/cyy_buyerapi/buyer/v1/audiences",
+        @"/cyy_buyerapi/buyer/v2/user_audiences",
+        @"/cyy_gatewayapi/user/buyer/v3/audiences",
+    ];
+    [self tryAudience:paths index:0 diag:@"" done:done];
+}
 
-        // ② 失败/空 → 回退到隐藏 WebView 的同源请求（自动带 WAF cookie）
-        [[WebBridge shared] get:@"/cyy_gatewayapi/user/buyer/v3/user_audiences"
-                         params:@{@"length": @"50", @"offset": @"0"}
-                     completion:^(id j2, NSString *raw2) {
-            NSArray *arr2 = nil;
-            if ([j2 isKindOfClass:[NSDictionary class]]) {
-                id d = j2[@"data"];
-                if ([d isKindOfClass:[NSArray class]]) arr2 = d;
-            }
-            NSString *head = raw2.length ? [raw2 substringToIndex:MIN((NSUInteger)120, raw2.length)] : @"(空)";
-            done(arr2 ?: @[], [NSString stringWithFormat:@"http代码%ld；webview:%@", (long)code, head], nil);
-        }];
+- (void)tryAudience:(NSArray *)paths index:(NSInteger)i diag:(NSString *)diag
+               done:(void (^)(NSArray *, NSString *, NSError *))done {
+    if (i >= paths.count) {
+        done(@[], diag, nil);
+        return;
+    }
+    NSString *p = paths[i];
+    NSString *shortPath = [p stringByReplacingOccurrencesOfString:@"/user/buyer" withString:@""];
+    [[WebBridge shared] get:p params:@{@"length": @"50", @"offset": @"0"}
+                 completion:^(id j, NSString *raw) {
+        NSArray *arr = nil;
+        NSString *cm = @"";
+        if ([j isKindOfClass:[NSDictionary class]]) {
+            id d = j[@"data"];
+            if ([d isKindOfClass:[NSArray class]]) arr = d;
+            cm = j[@"comments"] ?: @"";
+            if (!cm.length) cm = [NSString stringWithFormat:@"code%@", j[@"statusCode"] ?: @"-"];
+        }
+        NSString *next = [diag stringByAppendingFormat:@"%@→%@；", shortPath, cm.length ? cm : @"空"];
+        if (arr.count > 0) { done(arr, next, nil); return; }
+        [self tryAudience:paths index:i + 1 diag:next done:done];
     }];
 }
 
