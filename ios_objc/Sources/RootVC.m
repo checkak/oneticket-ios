@@ -72,11 +72,11 @@
 
     [self buildTop];
     [self buildSlab];
+    [self buildLogCard];      // 日志紧跟「当前任务」深色板
     [self buildSearchCard];
     [self buildListCard];
     [self buildAudienceCard];
     [self buildParamCard];
-    [self buildLogCard];
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -474,6 +474,14 @@
     [clear addTarget:self action:@selector(clearLog) forControlEvents:UIControlEventTouchUpInside];
     [_logCard addSubview:clear];
 
+    UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
+    copy.translatesAutoresizingMaskIntoConstraints = NO;
+    [copy setTitle:@"复制" forState:UIControlStateNormal];
+    [copy setTitleColor:[UIColor colorWithWhite:1 alpha:0.8] forState:UIControlStateNormal];
+    copy.titleLabel.font = [Theme meta];
+    [copy addTarget:self action:@selector(copyLog) forControlEvents:UIControlEventTouchUpInside];
+    [_logCard addSubview:copy];
+
     _log = [[UITextView alloc] init];
     _log.translatesAutoresizingMaskIntoConstraints = NO;
     _log.editable = NO;
@@ -485,15 +493,22 @@
     [NSLayoutConstraint activateConstraints:@[
         [head.topAnchor constraintEqualToAnchor:_logCard.topAnchor constant:16],
         [head.leadingAnchor constraintEqualToAnchor:_logCard.leadingAnchor constant:18],
+        [copy.centerYAnchor constraintEqualToAnchor:head.centerYAnchor],
+        [copy.trailingAnchor constraintEqualToAnchor:_logCard.trailingAnchor constant:-64],
         [clear.centerYAnchor constraintEqualToAnchor:head.centerYAnchor],
         [clear.trailingAnchor constraintEqualToAnchor:_logCard.trailingAnchor constant:-18],
 
         [_log.topAnchor constraintEqualToAnchor:head.bottomAnchor constant:8],
         [_log.leadingAnchor constraintEqualToAnchor:_logCard.leadingAnchor constant:14],
         [_log.trailingAnchor constraintEqualToAnchor:_logCard.trailingAnchor constant:-14],
-        [_log.heightAnchor constraintEqualToConstant:190],
+        [_log.heightAnchor constraintEqualToConstant:170],
         [_log.bottomAnchor constraintEqualToAnchor:_logCard.bottomAnchor constant:-14],
     ]];
+}
+
+- (void)copyLog {
+    [UIPasteboard generalPasteboard].string = [_logs componentsJoinedByString:@"\n"];
+    [self log:@"日志已复制到剪贴板"];
 }
 
 #pragma mark - 列表数据源
@@ -610,8 +625,9 @@
             if (err) { [self log:@"观演人错误 %@", err.localizedDescription]; return; }
             self->_audiences = items ?: @[];
             if (self->_audiences.count == 0) {
-                NSString *head = diag.length ? [diag substringToIndex:MIN((NSUInteger)110, diag.length)] : @"(空)";
-                [self log:@"观演人 0 位｜%@", head];
+                [self log:@"观演人 0 位：六条路径全部 Token invalid"];
+                [self log:@"→ H5 登录态不被私有接口接受，请「登录 → 粘贴 cURL」导入小程序 token"];
+                [self log:@"  （小程序 token 677 字符左右，H5 的是 584，长度不同就说明是两套）"];
             } else {
                 [self log:@"观演人 %lu 位", (unsigned long)self->_audiences.count];
             }
