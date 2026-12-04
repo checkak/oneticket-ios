@@ -84,8 +84,35 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         if (!j) { done(nil, [NSError errorWithDomain:@"API" code:-1
                             userInfo:@{NSLocalizedDescriptionKey: raw ?: @"空"} ]); return; }
         NSDictionary *d = [j isKindOfClass:[NSDictionary class]] ? j[@"data"] : nil;
-        NSArray *arr = [d isKindOfClass:[NSDictionary class]] ? d[@"searchData"] : nil;
-        done([arr isKindOfClass:[NSArray class]] ? arr : @[], nil);
+        if (![d isKindOfClass:[NSDictionary class]]) { done(@[], nil); return; }
+
+        NSMutableArray *out = [NSMutableArray array];
+        // ① 项目名搜索 → searchData
+        NSArray *sd = d[@"searchData"];
+        if ([sd isKindOfClass:[NSArray class]]) [out addObjectsFromArray:sd];
+
+        // ② 艺人名搜索 → tours[].shows[]（这才是"搜艺人搜不到"的根因）
+        NSArray *tours = d[@"tours"];
+        if ([tours isKindOfClass:[NSArray class]]) {
+            for (NSDictionary *t in tours) {
+                if (![t isKindOfClass:[NSDictionary class]]) continue;
+                NSString *tourName = t[@"tourName"];
+                NSString *tourPoster = t[@"tourPosterUrl"];
+                NSArray *shows = t[@"shows"];
+                if ([shows isKindOfClass:[NSArray class]] && shows.count) {
+                    for (NSDictionary *s in shows) {
+                        if (![s isKindOfClass:[NSDictionary class]]) continue;
+                        NSMutableDictionary *m = [s mutableCopy];
+                        if (!m[@"showName"] && tourName) m[@"showName"] = tourName;
+                        if (!m[@"showPoster"] && tourPoster) m[@"showPoster"] = tourPoster;
+                        [out addObject:m];
+                    }
+                } else if (tourName) {
+                    [out addObject:t];   // 只有巡演、没有具体场次
+                }
+            }
+        }
+        done(out, nil);
     }];
 }
 

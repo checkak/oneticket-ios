@@ -44,6 +44,10 @@
     NSMutableArray *_logs;
     NSMutableSet *_fired;
     NSMutableDictionary *_lastTry;   // seatPlanId -> 上次提交时间（冷却用）
+    UIImageView *_poster;
+    NSString *_showPoster;
+    NSLayoutConstraint *_headLeadNarrow, *_headTrailNarrow, *_metaLeadNarrow, *_metaTrailNarrow;
+    NSLayoutConstraint *_headLeadWide, *_headTrailWide, *_metaLeadWide, *_metaTrailWide;
     BOOL _submitting;                // 是否有提交在飞行中
 }
 @end
@@ -156,6 +160,17 @@
     eyebrow.textColor = [UIColor colorWithWhite:1 alpha:0.55];
     [_slab addSubview:eyebrow];
 
+    // 海报（搜索结果里的演出封面）
+    _poster = [[UIImageView alloc] init];
+    _poster.translatesAutoresizingMaskIntoConstraints = NO;
+    _poster.backgroundColor = [UIColor colorWithWhite:1 alpha:0.08];
+    _poster.contentMode = UIViewContentModeScaleAspectFill;
+    _poster.clipsToBounds = YES;
+    _poster.layer.cornerRadius = 14;
+    _poster.layer.cornerCurve = kCACornerCurveContinuous;
+    _poster.hidden = YES;
+    [_slab addSubview:_poster];
+
     _slabHead = [[UILabel alloc] init];
     _slabHead.translatesAutoresizingMaskIntoConstraints = NO;
     _slabHead.text = @"还没有选演出。";
@@ -189,25 +204,44 @@
     [_slabBtn addTarget:self action:@selector(toggleMonitor) forControlEvents:UIControlEventTouchUpInside];
     [_slab addSubview:_slabBtn];
 
+    // 无海报时：文字占满宽度、居中
+    _headLeadNarrow = [_slabHead.leadingAnchor constraintEqualToAnchor:_slab.leadingAnchor constant:20];
+    _headTrailNarrow = [_slabHead.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-20];
+    _metaLeadNarrow = [_slabMeta.leadingAnchor constraintEqualToAnchor:_slab.leadingAnchor constant:20];
+    _metaTrailNarrow = [_slabMeta.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-20];
+
+    // 有海报时：海报在左，文字在右
+    _headLeadWide = [_slabHead.leadingAnchor constraintEqualToAnchor:_poster.trailingAnchor constant:14];
+    _headTrailWide = [_slabHead.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-18];
+    _metaLeadWide = [_slabMeta.leadingAnchor constraintEqualToAnchor:_poster.trailingAnchor constant:14];
+    _metaTrailWide = [_slabMeta.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-18];
+
     [NSLayoutConstraint activateConstraints:@[
-        [eyebrow.topAnchor constraintEqualToAnchor:_slab.topAnchor constant:22],
+        [eyebrow.topAnchor constraintEqualToAnchor:_slab.topAnchor constant:18],
         [eyebrow.centerXAnchor constraintEqualToAnchor:_slab.centerXAnchor],
 
-        [_slabHead.topAnchor constraintEqualToAnchor:eyebrow.bottomAnchor constant:10],
-        [_slabHead.leadingAnchor constraintEqualToAnchor:_slab.leadingAnchor constant:24],
-        [_slabHead.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-24],
+        [_poster.leadingAnchor constraintEqualToAnchor:_slab.leadingAnchor constant:18],
+        [_poster.topAnchor constraintEqualToAnchor:eyebrow.bottomAnchor constant:12],
+        [_poster.widthAnchor constraintEqualToConstant:88],
+        [_poster.heightAnchor constraintEqualToConstant:88],
+
+        [_slabHead.topAnchor constraintEqualToAnchor:eyebrow.bottomAnchor constant:12],
+        _headLeadNarrow, _headTrailNarrow,
 
         [_slabMeta.topAnchor constraintEqualToAnchor:_slabHead.bottomAnchor constant:8],
-        [_slabMeta.leadingAnchor constraintEqualToAnchor:_slab.leadingAnchor constant:24],
-        [_slabMeta.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-24],
+        _metaLeadNarrow, _metaTrailNarrow,
 
         [_slabStock.topAnchor constraintEqualToAnchor:_slabMeta.bottomAnchor constant:6],
-        [_slabStock.centerXAnchor constraintEqualToAnchor:_slab.centerXAnchor],
+        [_slabStock.leadingAnchor constraintEqualToAnchor:_poster.trailingAnchor constant:14],
+        [_slabStock.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-18],
 
         [_slabBtn.topAnchor constraintEqualToAnchor:_slabStock.bottomAnchor constant:14],
         [_slabBtn.centerXAnchor constraintEqualToAnchor:_slab.centerXAnchor],
-        [_slabBtn.bottomAnchor constraintEqualToAnchor:_slab.bottomAnchor constant:-22],
+        [_slabBtn.bottomAnchor constraintEqualToAnchor:_slab.bottomAnchor constant:-18],
     ]];
+
+    // 海报高度不足时（标题短），保证底部约束不会把海报拉变形
+    [_poster.bottomAnchor constraintLessThanOrEqualToAnchor:_slabBtn.topAnchor constant:-12].active = YES;
 }
 
 #pragma mark - 搜索卡
@@ -571,6 +605,9 @@
     }
     NSDictionary *d = _shows[ip.row];
     _showId = d[@"showId"]; _showName = d[@"showName"];
+    // 海报字段在不同接口里名字不同，逐个兜底
+    id pv = d[@"showPoster"] ?: d[@"poster"] ?: d[@"showPosterUrl"] ?: d[@"tourPosterUrl"] ?: d[@"posterUrl"];
+    _showPoster = [pv isKindOfClass:[NSString class]] ? pv : nil;
     [self refreshSlab];
     [self log:@"加载 %@", _showName];
     [[API shared] sessions:_showId completion:^(NSArray *items, NSError *err) {
@@ -920,8 +957,25 @@
 
 #pragma mark - 渲染
 - (void)refreshSlab {
+    BOOL hasPoster = (_showPoster.length > 0);
+    _poster.hidden = !hasPoster;
+    _headLeadNarrow.active = !hasPoster;
+    _headTrailNarrow.active = !hasPoster;
+    _metaLeadNarrow.active = !hasPoster;
+    _metaTrailNarrow.active = !hasPoster;
+    _headLeadWide.active = hasPoster;
+    _headTrailWide.active = hasPoster;
+    _metaLeadWide.active = hasPoster;
+    _metaTrailWide.active = hasPoster;
+
+    _slabHead.textAlignment = hasPoster ? NSTextAlignmentLeft : NSTextAlignmentCenter;
+    _slabMeta.textAlignment = hasPoster ? NSTextAlignmentLeft : NSTextAlignmentCenter;
+    _slabStock.textAlignment = hasPoster ? NSTextAlignmentLeft : NSTextAlignmentCenter;
+
+    if (hasPoster) [self loadPoster:_showPoster];
+
     if (_showName.length) {
-        _slabHead.text = [NSString stringWithFormat:@"%@。", _showName];
+        _slabHead.text = _showName;
         _slabHead.textColor = [UIColor whiteColor];
     } else {
         _slabHead.text = @"还没有选演出。";
@@ -934,6 +988,25 @@
     if (_fireDate) [parts addObject:[NSString stringWithFormat:@"定时 %@", [self fmtTime:_fireDate]]];
     _slabMeta.text = parts.count ? [parts componentsJoinedByString:@" · "] : @"搜索一场演出开始";
     _schedLabel.text = _fireDate ? [self fmtTime:_fireDate] : @"未设定";
+}
+
+- (void)loadPoster:(NSString *)url {
+    if (!url.length) return;
+    NSString *cur = url;
+    __weak typeof(self) ws = self;
+    NSURLSessionDataTask *t = [[NSURLSession sharedSession]
+        dataTaskWithURL:[NSURL URLWithString:url]
+      completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        if (!d.length) return;
+        UIImage *img = [UIImage imageWithData:d];
+        if (!img) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RootVC *me = ws; if (!me) return;
+            if (![me->_showPoster isEqualToString:cur]) return;   // 已切换到别的演出
+            me->_poster.image = img;
+        });
+    }];
+    [t resume];
 }
 
 - (void)clearLog {
