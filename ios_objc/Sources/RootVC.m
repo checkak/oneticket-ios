@@ -135,7 +135,10 @@
     UIButton *loginBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     loginBtn.translatesAutoresizingMaskIntoConstraints = NO;
     [loginBtn setTitle:@"登录" forState:UIControlStateNormal];
-    [Theme styleCapsuleOutline:loginBtn];
+    [Theme styleCapsuleDark:loginBtn];              // 与其他主操作统一：黑底白字
+    loginBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    loginBtn.contentEdgeInsets = UIEdgeInsetsMake(8, 18, 8, 18);
+    loginBtn.layer.cornerRadius = 24;
     [loginBtn addTarget:self action:@selector(askLogin) forControlEvents:UIControlEventTouchUpInside];
     [top addSubview:loginBtn];
 
