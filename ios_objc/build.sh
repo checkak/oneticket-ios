@@ -11,12 +11,18 @@ TARGET="arm64-apple-ios15.0"
 echo "== SDK: $SDK"
 [ -d "$SDK" ] || { echo "SDK 不存在：$SDK"; exit 1; }
 
-# 找 Mach-O 链接器（ld64.lld）
 LD64=""
-for c in ld64.lld /usr/bin/ld64.lld /usr/lib/llvm-*/bin/ld64.lld "$(command -v ld64.lld || true)"; do
-  if [ -x "$c" ] || command -v "$c" >/dev/null 2>&1; then LD64="$c"; break; fi
+for c in /usr/bin/ld64.lld /usr/local/bin/ld64.lld /usr/lib/llvm-*/bin/ld64.lld; do
+  if [ -x "$c" ]; then LD64="$c"; break; fi
 done
+if [ -z "$LD64" ]; then LD64="$(command -v ld64.lld || true)"; fi
 echo "== ld64: ${LD64:-<clang 默认>}"
+
+if [ -n "$LD64" ]; then
+  LDARG="--ld-path=$LD64"
+else
+  LDARG="-fuse-ld=lld"
+fi
 
 mkdir -p "$APP"
 rm -f "$APP/OneTicket"
@@ -26,25 +32,23 @@ SRCS=$(ls "$HERE"/Sources/*.m)
 set -x
 clang -target "$TARGET" \
       -isysroot "$SDK" \
-      -fobjc-arc -fblocks -fmodules -O2 -Wall \
+      -fobjc-arc -fblocks -O2 -Wall \
       -Wno-unused-variable \
       -o "$APP/OneTicket" \
       $SRCS \
       -framework UIKit -framework Foundation -framework CoreGraphics \
-      ${LD64:+-fuse-ld="$LD64"} \
+      $LDARG \
       -Wl,-dead_strip
 set +x
 
 cp "$HERE/Info.plist" "$APP/Info.plist"
 
-# ad-hoc 签名（越狱机 / TrollStore 均可用）
 if command -v ldid >/dev/null 2>&1; then
   ldid -S "$APP/OneTicket" && echo "== ldid 签名完成"
 else
-  echo "!! 没有 ldid，产物未签名（TrollStore 可能拒装）"
+  echo "!! 没有 ldid，产物未签名"
 fi
 
-# 打 IPA
 cd "$OUT"
 rm -rf Payload OneTicket.ipa
 mkdir -p Payload
