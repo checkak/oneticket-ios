@@ -458,8 +458,9 @@
     [schedBtn.heightAnchor constraintEqualToConstant:44].active = YES;
     [schedBtn addTarget:self action:@selector(askSchedule) forControlEvents:UIControlEventTouchUpInside];
 
-    UILabel *schedLabel = [self metaLabel:@"未设定"];
-    schedLabel.textAlignment = NSTextAlignmentRight;
+    UILabel *schedLabel = [self metaLabel:@"当前未设置抢票时间哦~"];
+    schedLabel.textAlignment = NSTextAlignmentLeft;
+    schedLabel.numberOfLines = 1;
 
     for (UIView *v in @[l1, _thrField, l2, _ivField, l3, _autoSwitch, schedBtn, schedLabel]) {
         [card addSubview:v];
@@ -495,11 +496,12 @@
         // 设定定时（与上一行拉开 26pt）
         [schedBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
         [schedBtn.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:30],
-        [schedBtn.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-20],
 
-        [schedLabel.centerYAnchor constraintEqualToAnchor:schedBtn.centerYAnchor],
-        [schedLabel.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
-        [schedLabel.leadingAnchor constraintEqualToAnchor:schedBtn.trailingAnchor constant:10],
+        // 定时状态：按钮下方，左对齐
+        [schedLabel.topAnchor constraintEqualToAnchor:schedBtn.bottomAnchor constant:12],
+        [schedLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [schedLabel.trailingAnchor constraintLessThanOrEqualToAnchor:card.trailingAnchor constant:-18],
+        [schedLabel.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-18],
     ]];
 }
 
@@ -1138,7 +1140,28 @@
     if (_pickedAud.count) [parts addObject:[NSString stringWithFormat:@"观演人 %lu 位", (unsigned long)_pickedAud.count]];
     if (_fireDate) [parts addObject:[NSString stringWithFormat:@"定时 %@", [self fmtTime:_fireDate]]];
     _slabMeta.text = parts.count ? [parts componentsJoinedByString:@" · "] : @"搜索一场演出开始";
-    _schedLabel.text = _fireDate ? [self fmtTime:_fireDate] : @"未设定";
+    // 定时状态：未设定一句提示；已设定则「抢票定时时间为 HH:mm:ss」且时间标红
+    if (_fireDate) {
+        NSString *tstr = [self fmtTime:_fireDate];
+        NSString *full = [NSString stringWithFormat:@"抢票定时时间为 %@", tstr];
+        NSMutableAttributedString *as = [[NSMutableAttributedString alloc]
+            initWithString:full attributes:@{NSFontAttributeName: [Theme body],
+                                             NSForegroundColorAttributeName: [Theme ink]}];
+        NSRange r = [full rangeOfString:tstr];
+        if (r.location != NSNotFound) {
+            [as addAttributes:@{NSForegroundColorAttributeName:
+                                    [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0],
+                                NSFontAttributeName: [UIFont systemFontOfSize:14
+                                                                        weight:UIFontWeightBold]}
+                        range:r];
+        }
+        _schedLabel.attributedText = as;
+    } else {
+        _schedLabel.attributedText = [[NSAttributedString alloc]
+            initWithString:@"当前未设置抢票时间哦~"
+                attributes:@{NSFontAttributeName: [Theme body],
+                             NSForegroundColorAttributeName: [Theme ink]}];
+    }
 }
 
 - (void)loadPoster:(NSString *)url {
