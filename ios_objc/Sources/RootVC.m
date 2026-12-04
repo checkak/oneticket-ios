@@ -483,7 +483,7 @@
 
         // 第二行：库存阈值 + 间隔（与上一行拉开 20pt）
         [l1.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
-        [l1.topAnchor constraintEqualToAnchor:l3.bottomAnchor constant:20],
+        [l1.topAnchor constraintEqualToAnchor:l3.bottomAnchor constant:34],
         [_thrField.centerYAnchor constraintEqualToAnchor:l1.centerYAnchor],
         [_thrField.leadingAnchor constraintEqualToAnchor:l1.trailingAnchor constant:8],
 
@@ -494,7 +494,7 @@
 
         // 设定定时（与上一行拉开 26pt）
         [schedBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
-        [schedBtn.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:26],
+        [schedBtn.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:30],
         [schedBtn.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-20],
 
         [schedLabel.centerYAnchor constraintEqualToAnchor:schedBtn.centerYAnchor],
