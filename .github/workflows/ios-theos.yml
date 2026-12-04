@@ -11,6 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 读取版本号
+        id: ver
+        run: |
+          V=$(cat ios_objc/VERSION | tr -d '[:space:]')
+          [ -z "$V" ] && V=1.0
+          echo "version=$V" >> $GITHUB_OUTPUT
+          echo "当前版本 v$V"
+
       - name: 安装工具链（clang / lld / zip）
         run: |
           sudo apt-get update
@@ -31,7 +39,6 @@ jobs:
           curl -sL --retry 3 https://github.com/theos/sdks/archive/refs/heads/master.tar.gz -o /tmp/sdks.tgz
           ls -lh /tmp/sdks.tgz
           sudo tar xzf /tmp/sdks.tgz -C /opt/sdks --strip-components=1
-          ls /opt/sdks | head
           SDK_DIR=$(ls -d /opt/sdks/iPhoneOS*.sdk | sort -V | tail -1)
           echo "SDK=$SDK_DIR" >> $GITHUB_ENV
           ls "$SDK_DIR/usr/lib/libSystem.tbd" && echo "tbd ok"
@@ -41,8 +48,8 @@ jobs:
           chmod +x ios_objc/build.sh
           bash ios_objc/build.sh
 
-      - name: 上传 IPA
+      - name: 上传 IPA（带版本号）
         uses: actions/upload-artifact@v4
         with:
-          name: OneTicket-ipa
-          path: ios_objc/build/OneTicket.ipa
+          name: OneTicket-v${{ steps.ver.outputs.version }}
+          path: ios_objc/build/OneTicket-v*.ipa
