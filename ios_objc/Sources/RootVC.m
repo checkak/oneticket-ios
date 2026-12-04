@@ -5,19 +5,20 @@
     UITableView *_table;
     UITextView *_log;
     UILabel *_hint;
+    UIToolbar *_toolbar;
     NSArray *_rows;
     NSString *_mode;          // shows / sessions / plans / audiences
     NSString *_showId;
     NSString *_showName;
     NSString *_sessionId;
     NSString *_sessionName;
-    NSArray *_audiences;      // 观演人原始数据
-    NSMutableSet *_pickedAud; // 选中的 audienceId
+    NSArray *_audiences;
+    NSMutableSet *_pickedAud;
     NSInteger _threshold;
     NSInteger _intervalMs;
     BOOL _autoOrder;
-    NSTimer *_timer;          // 库存轮询
-    NSTimer *_clockTimer;     // 定时启动
+    NSTimer *_timer;
+    NSTimer *_clockTimer;
     NSDate *_fireDate;
     NSMutableArray *_logs;
     NSMutableSet *_fired;
@@ -34,33 +35,35 @@
     _pickedAud = [NSMutableSet set]; _audiences = @[];
     _threshold = 1; _intervalMs = 1000; _autoOrder = NO; _mode = @"none";
 
-    CGFloat W = self.view.bounds.size.width;
-    CGFloat H = self.view.bounds.size.height;
-    CGFloat navH = self.navigationController.navigationBar.frame.size.height + 20;
-
-    _hint = [[UILabel alloc] initWithFrame:CGRectMake(12, navH + 4, W - 24, 20)];
+    // ---- 提示条 ----
+    _hint = [[UILabel alloc] init];
+    _hint.translatesAutoresizingMaskIntoConstraints = NO;
     _hint.font = [UIFont systemFontOfSize:11];
     _hint.textColor = [UIColor grayColor];
     _hint.text = @"未登录：点「登录」粘贴 cURL 或 token";
     [self.view addSubview:_hint];
 
-    CGFloat tableH = (H - navH) * 0.50;
-    _table = [[UITableView alloc] initWithFrame:CGRectMake(0, navH + 26, W, tableH)
-                                          style:UITableViewStylePlain];
+    // ---- 列表 ----
+    _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    _table.translatesAutoresizingMaskIntoConstraints = NO;
     _table.dataSource = self;
     _table.delegate = self;
+    _table.rowHeight = 54;
     [self.view addSubview:_table];
 
-    _log = [[UITextView alloc] initWithFrame:CGRectMake(0, navH + 26 + tableH, W,
-                                                        H - navH - 26 - tableH - 100)];
+    // ---- 日志 ----
+    _log = [[UITextView alloc] init];
+    _log.translatesAutoresizingMaskIntoConstraints = NO;
     _log.editable = NO;
     _log.font = [UIFont fontWithName:@"Menlo" size:9];
     _log.backgroundColor = [UIColor colorWithWhite:0.08 alpha:1];
     _log.textColor = [UIColor colorWithRed:0.2 green:1 blue:0.3 alpha:1];
     [self.view addSubview:_log];
 
+    // ---- 工具栏 ----
+    _toolbar = [[UIToolbar alloc] init];
+    _toolbar.translatesAutoresizingMaskIntoConstraints = NO;
     NSArray *titles = @[@"搜索", @"登录", @"监控", @"停止", @"观演人", @"定时", @"清空"];
-    UIToolbar *tb = [[UIToolbar alloc] initWithFrame:CGRectMake(0, H - 88, W, 44)];
     NSMutableArray *items = [NSMutableArray array];
     for (NSInteger i = 0; i < titles.count; i++) {
         UIBarButtonItem *it = [[UIBarButtonItem alloc] initWithTitle:titles[i]
@@ -68,14 +71,49 @@
                                                              target:self
                                                              action:@selector(onToolbar:)];
         it.tag = i;
-        [it setTitleTextAttributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12]} forState:UIControlStateNormal];
         [items addObject:it];
     }
-    tb.items = items;
-    [self.view addSubview:tb];
+    _toolbar.items = items;
+    [self.view addSubview:_toolbar];
+
+    // ---- 约束 ----
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [_hint.topAnchor constraintEqualToAnchor:safe.topAnchor constant:4],
+        [_hint.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
+        [_hint.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
+        [_hint.heightAnchor constraintEqualToConstant:18],
+
+        [_table.topAnchor constraintEqualToAnchor:_hint.bottomAnchor constant:4],
+        [_table.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [_table.heightAnchor constraintEqualToAnchor:self.view.heightAnchor multiplier:0.42],
+
+        [_log.topAnchor constraintEqualToAnchor:_table.bottomAnchor],
+        [_log.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_log.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [_log.bottomAnchor constraintEqualToAnchor:_toolbar.topAnchor],
+
+        [_toolbar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_toolbar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [_toolbar.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [_toolbar.heightAnchor constraintEqualToConstant:44],
+    ]];
 
     [self log:@"Token %@", [API shared].token.length ? @"已加载 ✅" : @"未加载 ❌"];
     [self log:@"网关 %@", GW_HOST];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    CGRect b = self.view.bounds;
+    CGRect s = [UIScreen mainScreen].bounds;
+    static BOOL once = NO;
+    if (!once) {
+        once = YES;
+        [self log:@"窗口 %.0fx%.0f / 屏幕 %.0fx%.0f",
+              b.size.width, b.size.height, s.size.width, s.size.height];
+    }
 }
 
 - (void)log:(NSString *)fmt, ... {
@@ -171,7 +209,7 @@
 
 - (void)showAudiences {
     if (_audiences.count == 0) {
-        [self log:@"先选一场演出，或点「搜索」加载后再试"];
+        [self log:@"还没取到观演人，先选一场演出"];
         [self loadAudiences];
         return;
     }
@@ -190,7 +228,7 @@
         tf.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
     }];
     [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"取消定时" style:UIAlertActionStyleDestructive
+    [ac addAction:[UIAlertAction actionWithTitle:@"撤销定时" style:UIAlertActionStyleDestructive
         handler:^(UIAlertAction *a) {
         [self->_clockTimer invalidate]; self->_clockTimer = nil;
         self->_fireDate = nil;
@@ -351,11 +389,8 @@
                                        completion:^(NSInteger code, NSString *raw) {
                             dispatch_async(dispatch_get_main_queue(), ^{
                                 NSString *head = raw.length ? [raw substringToIndex:MIN((NSUInteger)40, raw.length)] : @"";
-                                if (code == 200) {
-                                    [me log:@"✅ 下单成功 %@", head];
-                                } else {
-                                    [me log:@"⚠️ 被拦 %ld %@", (long)code, head];
-                                }
+                                if (code == 200) [me log:@"✅ 下单成功 %@", head];
+                                else [me log:@"⚠️ 被拦 %ld %@", (long)code, head];
                             });
                         }];
                     }
