@@ -14,7 +14,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"网页登录";
+    self.title = @"今日有票";
     self.view.backgroundColor = [Theme paper];
 
     self.navigationItem.leftBarButtonItem =

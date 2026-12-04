@@ -14,6 +14,7 @@
     UITextField *_retryField;
     UISwitch *_autoSwitch;
     UIButton *_runBtn;
+    UILabel *_summary;
     UITextView *_log;
     UIView *_logCard;
     NSMutableArray *_logs;
@@ -32,7 +33,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"回流模式";
+    self.title = @"今日有票";
     self.view.backgroundColor = [Theme paper];
     _logs = [NSMutableArray array];
     _lastStock = [NSMutableDictionary dictionary];
@@ -57,7 +58,7 @@
 
     // ---------- 标题 ----------
     UILabel *title = [[UILabel alloc] init];
-    title.text = @"回流模式。";
+    title.text = @"回流模式";
     title.font = [Theme display];
     title.textColor = [Theme ink];
     [stack addArrangedSubview:title];
@@ -74,11 +75,20 @@
                   _showName ?: @"-", _sessionName ?: @"-",
                   (unsigned long)_audienceIds.count, (long)_planCount];
     [taskCard addSubview:_info];
+
+    // 摘要行：城市 艺人 时间 观演人 票档 + 价格×N（红）
+    _summary = [[UILabel alloc] init];
+    _summary.translatesAutoresizingMaskIntoConstraints = NO;
+    _summary.numberOfLines = 0;
+    [taskCard addSubview:_summary];
     [NSLayoutConstraint activateConstraints:@[
         [_info.topAnchor constraintEqualToAnchor:taskCard.topAnchor constant:18],
         [_info.leadingAnchor constraintEqualToAnchor:taskCard.leadingAnchor constant:18],
         [_info.trailingAnchor constraintEqualToAnchor:taskCard.trailingAnchor constant:-18],
-        [_info.bottomAnchor constraintEqualToAnchor:taskCard.bottomAnchor constant:-18],
+        [_summary.topAnchor constraintEqualToAnchor:_info.bottomAnchor constant:10],
+        [_summary.leadingAnchor constraintEqualToAnchor:taskCard.leadingAnchor constant:18],
+        [_summary.trailingAnchor constraintEqualToAnchor:taskCard.trailingAnchor constant:-18],
+        [_summary.bottomAnchor constraintEqualToAnchor:taskCard.bottomAnchor constant:-18],
     ]];
     [stack addArrangedSubview:taskCard];
 
@@ -211,6 +221,7 @@
         [stack.widthAnchor constraintEqualToAnchor:scroll.widthAnchor constant:-2 * [Theme pageMargin]],
     ]];
 
+    [self renderSummary];
     [self log:@"只抓 0→N 的回流票，与常规监控互不影响"];
 }
 
@@ -237,6 +248,26 @@
     [f.widthAnchor constraintEqualToConstant:w].active = YES;
     [f.heightAnchor constraintEqualToConstant:32].active = YES;
     return f;
+}
+
+// 摘要：黑色正文 + 红色「价格×N」
+- (void)renderSummary {
+    NSString *head = _summaryHead ?: @"";
+    NSString *price = _summaryPrice ?: @"";
+    if (!head.length && !price.length) { _summary.text = @""; return; }
+
+    NSString *full = [NSString stringWithFormat:@"%@ %@", head, price];
+    NSMutableAttributedString *as = [[NSMutableAttributedString alloc]
+        initWithString:full attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightMedium],
+                                         NSForegroundColorAttributeName: [Theme ink]}];
+    NSRange r = [full rangeOfString:price options:NSBackwardsSearch];
+    if (r.location != NSNotFound) {
+        [as addAttributes:@{NSForegroundColorAttributeName:
+                                [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0],
+                            NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightBold]}
+                    range:r];
+    }
+    _summary.attributedText = as;
 }
 
 - (void)close {
@@ -271,6 +302,36 @@
     if (as.length) [_log scrollRangeToVisible:NSMakeRange(as.length - 1, 1)];
 }
 
+// 日志：前缀常规色，尾部红色加粗（用于摘要行的「价格×N」）
+- (void)logTail:(NSString *)head red:(NSString *)red {
+    NSDateFormatter *f = [[NSDateFormatter alloc] init];
+    f.dateFormat = @"HH:mm:ss";
+    NSString *ts = [NSString stringWithFormat:@"[%@] ", [f stringFromDate:[NSDate date]]];
+    NSString *line = [NSString stringWithFormat:@"%@%@%@", ts, head ?: @"", red ?: @""];
+    [_logs addObject:line];
+    if (_logs.count > 150) [_logs removeObjectAtIndex:0];
+
+    NSMutableAttributedString *as =
+        [[NSMutableAttributedString alloc] initWithAttributedString:
+            (_log.attributedText ?: [[NSAttributedString alloc] initWithString:@""])];
+    [as appendAttributedString:[[NSAttributedString alloc]
+        initWithString:line attributes:@{NSForegroundColorAttributeName: [Theme badgeMist],
+                                         NSFontAttributeName: [Theme mono]}]];
+    if (red.length) {
+        NSRange rr = [line rangeOfString:red options:NSBackwardsSearch];
+        if (rr.location != NSNotFound) {
+            UIFont *bold = [UIFont fontWithName:@"Menlo-Bold" size:11] ?: [UIFont boldSystemFontOfSize:11];
+            [as addAttributes:@{NSForegroundColorAttributeName:
+                                    [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0],
+                                NSFontAttributeName: bold}
+                        range:rr];
+        }
+    }
+    [as appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
+    _log.attributedText = as;
+    if (as.length) [_log scrollRangeToVisible:NSMakeRange(as.length - 1, 1)];
+}
+
 - (void)beep {
     AudioServicesPlaySystemSound(1007);
     AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
@@ -290,6 +351,9 @@
 
     [self log:@"回流监控已启动 间隔 %ldms 阈值 %ld 连抢 %ld 次 观演人 %lu",
          (long)_iv, (long)_thr, (long)_retryN, (unsigned long)_audienceIds.count];
+    if (_summaryHead.length || _summaryPrice.length) {
+        [self logTail:_summaryHead red:_summaryPrice];
+    }
     _hint.text = [NSString stringWithFormat:@"运行中 %ldms", (long)_iv];
     [_runBtn setTitle:@"■ 停止回流监控" forState:UIControlStateNormal];
     _runBtn.backgroundColor = [Theme runningBlue];

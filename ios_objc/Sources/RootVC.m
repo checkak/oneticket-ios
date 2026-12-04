@@ -252,6 +252,112 @@
     [_poster.bottomAnchor constraintLessThanOrEqualToAnchor:_slab.bottomAnchor constant:-16].active = YES;
 }
 
+#pragma mark - 任务摘要（城市 艺人 时间 观演人 票档 价格×N）
+- (NSString *)cityFromShowName:(NSString *)name {
+    NSRange a = [name rangeOfString:@"【"];
+    NSRange b = [name rangeOfString:@"】"];
+    if (a.location != NSNotFound && b.location != NSNotFound && b.location > a.location + 1) {
+        return [name substringWithRange:NSMakeRange(a.location + 1, b.location - a.location - 1)];
+    }
+    return @"";
+}
+
+- (NSString *)artistFromShowName:(NSString *)name {
+    NSRange b = [name rangeOfString:@"】"];
+    if (b.location == NSNotFound) return @"";
+    NSString *rest = [name substringFromIndex:NSMaxRange(b)];
+    // 截到第一个引号/书名号/逗号
+    NSCharacterSet *stop = [NSCharacterSet characterSetWithCharactersInString:@"“”\"《（(，,·"];
+    NSRange cut = [rest rangeOfCharacterFromSet:stop];
+    if (cut.location != NSNotFound) rest = [rest substringToIndex:cut.location];
+    // 去掉开头的年份/横线/数字（如「2026-2027」「2026」）
+    NSMutableString *out = [NSMutableString string];
+    BOOL head = YES;
+    for (NSUInteger i = 0; i < rest.length; i++) {
+        unichar c = [rest characterAtIndex:i];
+        if (head && ([[NSCharacterSet decimalDigitCharacterSet] characterIsMember:c]
+                     || c == '-' || c == '—' || c == ' ')) continue;
+        head = NO;
+        [out appendFormat:@"%C", c];
+    }
+    return out;
+}
+
+- (NSString *)pickedAudienceNames {
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSDictionary *a in _audiences) {
+        NSString *aid = a[@"id"];
+        if (aid && [_pickedAud containsObject:aid]) {
+            [names addObject:a[@"name"] ?: @""];
+        }
+    }
+    return [names componentsJoinedByString:@" "];
+}
+
+// 返回 {head, price}：head 是黑色部分，price 是红色部分
+- (NSDictionary *)taskSummary {
+    NSString *city = [self cityFromShowName:_showName ?: @""];
+    NSString *artist = [self artistFromShowName:_showName ?: @""];
+    NSString *auds = [self pickedAudienceNames];
+
+    NSDictionary *plan = nil;
+    for (NSDictionary *p in _plans) {
+        if (_selectedPlanId.length && [p[@"seatPlanId"] isEqualToString:_selectedPlanId]) { plan = p; break; }
+    }
+    if (!plan && _plans.count) plan = _plans.firstObject;
+
+    NSString *planName = plan[@"seatPlanName"] ?: @"";
+    double price = [plan[@"originalPrice"] doubleValue];
+    NSInteger qty = MAX((NSInteger)_pickedAud.count, 1);
+
+    NSMutableArray *parts = [NSMutableArray array];
+    if (city.length) [parts addObject:city];
+    if (artist.length) [parts addObject:artist];
+    if (_sessionName.length) [parts addObject:_sessionName];
+    if (auds.length) [parts addObject:auds];
+
+    NSString *head = [parts componentsJoinedByString:@" "];
+    if (planName.length) head = [head stringByAppendingFormat:@" %@", planName];
+
+    NSString *priceTail = price > 0
+        ? [NSString stringWithFormat:@"%.0f×%ld", price, (long)qty]
+        : [NSString stringWithFormat:@"×%ld", (long)qty];
+    return @{@"head": head, @"price": priceTail};
+}
+
+- (void)logTaskSummary {
+    NSDictionary *s = [self taskSummary];
+    [self logTail:s[@"head"] red:s[@"price"]];
+}
+
+// 日志：前缀常规白，尾部红色加粗
+- (void)logTail:(NSString *)head red:(NSString *)red {
+    NSDateFormatter *f = [[NSDateFormatter alloc] init];
+    f.dateFormat = @"HH:mm:ss";
+    NSString *ts = [NSString stringWithFormat:@"[%@] ", [f stringFromDate:[NSDate date]]];
+    NSString *line = [NSString stringWithFormat:@"%@%@%@", ts, head, red];
+    [_logs addObject:line];
+    if (_logs.count > 200) [_logs removeObjectAtIndex:0];
+
+    NSMutableAttributedString *as =
+        [[NSMutableAttributedString alloc] initWithAttributedString:
+            (_log.attributedText ?: [[NSAttributedString alloc] initWithString:@""])];
+    [as appendAttributedString:[[NSAttributedString alloc]
+        initWithString:line attributes:@{NSForegroundColorAttributeName: [Theme badgeMist],
+                                         NSFontAttributeName: [Theme mono]}]];
+    NSRange rr = [line rangeOfString:red options:NSBackwardsSearch];
+    if (rr.location != NSNotFound) {
+        [as addAttributes:@{NSForegroundColorAttributeName:
+                                [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0],
+                            NSFontAttributeName: ([UIFont fontWithName:@"Menlo-Bold" size:11]
+                                                  ?: [UIFont boldSystemFontOfSize:11])}
+                    range:rr];
+    }
+    [as appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
+    _log.attributedText = as;
+    if (as.length) [_log scrollRangeToVisible:NSMakeRange(as.length - 1, 1)];
+}
+
 #pragma mark - 双按钮行（常规监控 / 回流模式）
 - (void)buildActionRow {
     UIStackView *row = [[UIStackView alloc] init];
@@ -907,7 +1013,7 @@
 }
 
 - (void)askLogin {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"登录"
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"今日有票"
         message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     [sheet addAction:[UIAlertAction actionWithTitle:@"登录" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) { [self openWebLogin]; }]];
@@ -1025,6 +1131,8 @@
         [self log:@"先选演出和场次，再开回流模式"];
         return;
     }
+    [self logTaskSummary];
+    NSDictionary *sum = [self taskSummary];
     ReflowVC *vc = [[ReflowVC alloc] init];
     vc.showId = _showId;
     vc.sessionId = _sessionId;
@@ -1032,6 +1140,8 @@
     vc.sessionName = _sessionName;
     vc.audienceIds = [_pickedAud allObjects] ?: @[];
     vc.planCount = _plans.count;
+    vc.summaryHead = sum[@"head"];
+    vc.summaryPrice = sum[@"price"];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
     if (@available(iOS 15.0, *)) {
@@ -1073,6 +1183,7 @@
     [_timer invalidate];
     [self log:@"监控已启动 间隔 %ldms 阈值 %ld 观演人 %lu",
           (long)_intervalMs, (long)_threshold, (unsigned long)_pickedAud.count];
+    [self logTaskSummary];
     // 运行中：按钮切靛蓝底 + 白字，一眼可辨
     _slabBtn.backgroundColor = [Theme runningBlue];
     [_slabBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
