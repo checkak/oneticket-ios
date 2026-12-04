@@ -140,47 +140,86 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     [self audiencesForSession:nil completion:done];
 }
 
+// 雪花 ID：前端生成（13 位毫秒 + 9 位序号），pre_order / create_order 必须用同一个
+- (NSString *)genTicketId {
+    long long ms = (long long)([[NSDate date] timeIntervalSince1970] * 1000.0);
+    int seq = 100000000 + arc4random_uniform(899999999);
+    return [NSString stringWithFormat:@"%lld%d", ms, seq];
+}
+
+// 两步下单：pre_order 拿 deliverMethod → create_order
 - (void)createOrder:(NSString *)showId session:(NSString *)sessionId sku:(NSString *)skuId
               price:(double)price audiences:(NSArray *)audIds
          completion:(void (^)(NSDictionary *, NSInteger, NSString *))done {
-    NSString *p = [NSString stringWithFormat:@"%.2f", price];
-    NSMutableArray *ticketItems = [NSMutableArray array];
-    if (audIds.count == 0) {
-        [ticketItems addObject:@{@"id": @"", @"groupId": @"default", @"audienceId": @""}];
-    } else {
-        for (NSString *aid in audIds) {
-            [ticketItems addObject:@{@"id": @"", @"groupId": @"default", @"audienceId": aid ?: @""}];
-        }
-    }
-    NSInteger qty = (NSInteger)ticketItems.count;
-    NSString *total = [NSString stringWithFormat:@"%.2f", price * qty];
-    NSDictionary *body = @{
-        @"src": @"WEB", @"ver": GW_VER, @"appId": GW_APPID,
-        @"addressParam": @{},
-        @"locationParam": @{@"locationCityId": GW_CITY, @"bsCityId": GW_CITY},
-        @"paymentParam": @{@"totalAmount": total, @"payAmount": total},
-        @"priceItemParams": @[@{@"applyTickets": @[], @"priceItemName": @"票款总额",
-                                @"priceItemVal": total, @"priceItemType": @"TICKET_FEE",
-                                @"priceItemSpecies": @"SEAT_PLAN", @"direction": @"INCREASE",
-                                @"priceDisplay": [NSString stringWithFormat:@"¥%.0f", price * qty]}],
-        @"orders": @[@{@"items": @[@{@"sku": @{@"skuId": skuId, @"skuType": @"SINGLE",
-                                              @"ticketPrice": p, @"qty": @(qty),
-                                              @"ticketItems": ticketItems},
-                                    @"spu": @{@"showId": showId, @"sessionId": sessionId,
-                                              @"promotionVersionHash": @"EMPTY_PROMOTION_HASH",
-                                              @"addPromoVersionHash": @"EMPTY_PROMOTION_HASH"},
-                                    @"deliverMethod": @"E_TICKET"}],
-                              @"priorityId": @"", @"sourceOrderId": @"", @"addPurchasePromotionId": @"",
-                              @"scene": @"NORMAL", @"exchangeRate": @1, @"clientCurrency": @"CNY",
-                              @"many2OneAudience": @{}, @"orderSource": @"COMMON", @"groupId": @"default"}],
-        @"scene": @"NORMAL", @"clientCurrency": @"CNY", @"orderFrom": @"DEFAULT"
+    NSString *ticketId = [self genTicketId];
+    NSString *priceStr = [NSString stringWithFormat:@"%.2f", price];
+    NSMutableArray *auds = [NSMutableArray array];
+    if (audIds.count == 0) [auds addObject:@""];
+    else [auds addObjectsFromArray:audIds];
+    NSInteger qty = (NSInteger)auds.count;
+
+    // ---------- ① pre_order ----------
+    NSDictionary *preBody = @{
+        @"src": @"WEB", @"ver": GW_VER,
+        @"orders": @[@{@"groupId": @"default",
+                       @"items": @[@{@"sku": @{@"skuId": skuId ?: @"", @"skuType": @"SINGLE",
+                                               @"ticketPrice": @(price), @"qty": @(qty),
+                                               @"ticketItems": @[@{@"id": ticketId, @"groupId": @"default"}]},
+                                     @"spu": @{@"showId": showId ?: @"", @"sessionId": sessionId ?: @""}}],
+                       @"priorityId": @"", @"orderSource": @"COMMON", @"clientCurrency": @"CNY"}],
+        @"clientCurrency": @"CNY", @"scene": @"NORMAL", @"orderSource": @"COMMON",
+        @"couponQueryParam": @{@"src": @"WEB", @"onlySearchCanUse": @NO}
     };
-    [[WebBridge shared] post:@"/cyy_gatewayapi/trade/buyer/order/cart/v1/create_order"
-                      params:@{} body:body
-                  completion:^(id j, NSString *raw) {
-        NSDictionary *d = [j isKindOfClass:[NSDictionary class]] ? j : nil;
-        NSInteger code = d ? 200 : 0;
-        done(d, code, raw ?: @"");
+    [[WebBridge shared] post:@"/cyy_gatewayapi/trade/buyer/order/cart/v1/pre_order"
+                      params:@{} body:preBody
+                  completion:^(id pj, NSString *praw) {
+        // 从 pre_order 取支持的配送方式（真实值：ID_CARD / E_TICKET）
+        NSString *deliver = @"ID_CARD";
+        NSDictionary *pd = [pj isKindOfClass:[NSDictionary class]] ? pj[@"data"] : nil;
+        NSArray *porders = [pd isKindOfClass:[NSDictionary class]] ? pd[@"orders"] : nil;
+        if ([porders isKindOfClass:[NSArray class]] && porders.count) {
+            NSArray *sd = porders[0][@"supportDeliveries"];
+            if ([sd isKindOfClass:[NSArray class]] && sd.count) {
+                NSString *nm = sd[0][@"name"];
+                if (nm.length) deliver = nm;
+            }
+        }
+        NSLog(@"[order] pre_order comments=%@ deliver=%@ ticketId=%@",
+              pd ? (pj[@"comments"] ?: @"") : praw, deliver, ticketId);
+
+        // ---------- ② create_order ----------
+        NSMutableArray *ticketItems = [NSMutableArray array];
+        for (NSString *aid in auds) {
+            [ticketItems addObject:@{@"id": ticketId, @"groupId": @"default", @"audienceId": aid ?: @""}];
+        }
+        NSString *total = [NSString stringWithFormat:@"%.2f", price * qty];
+        NSDictionary *body = @{
+            @"src": @"WEB", @"ver": GW_VER,
+            @"addressParam": @{},
+            @"locationParam": @{@"locationCityId": GW_CITY, @"bsCityId": GW_CITY},
+            @"paymentParam": @{@"totalAmount": total, @"payAmount": total},
+            @"priceItemParams": @[@{@"applyTickets": @[], @"priceItemName": @"票款总额",
+                                    @"priceItemVal": total, @"priceItemType": @"TICKET_FEE",
+                                    @"priceItemSpecies": @"SEAT_PLAN", @"direction": @"INCREASE",
+                                    @"priceDisplay": [NSString stringWithFormat:@"¥%.0f", price * qty]}],
+            @"orders": @[@{@"items": @[@{@"sku": @{@"skuId": skuId ?: @"", @"skuType": @"SINGLE",
+                                                  @"ticketPrice": priceStr, @"qty": @(qty),
+                                                  @"ticketItems": ticketItems},
+                                        @"spu": @{@"showId": showId ?: @"", @"sessionId": sessionId ?: @"",
+                                                  @"promotionVersionHash": @"EMPTY_PROMOTION_HASH",
+                                                  @"addPromoVersionHash": @"EMPTY_PROMOTION_HASH"},
+                                        @"deliverMethod": deliver}],
+                                  @"priorityId": @"", @"sourceOrderId": @"", @"addPurchasePromotionId": @"",
+                                  @"scene": @"NORMAL", @"exchangeRate": @1, @"clientCurrency": @"CNY",
+                                  @"many2OneAudience": @{}, @"orderSource": @"COMMON", @"groupId": @"default"}],
+            @"scene": @"NORMAL", @"clientCurrency": @"CNY", @"orderFrom": @"DEFAULT"
+        };
+        [[WebBridge shared] post:@"/cyy_gatewayapi/trade/buyer/order/cart/v1/create_order"
+                          params:@{} body:body
+                      completion:^(id j, NSString *raw) {
+            NSDictionary *d = [j isKindOfClass:[NSDictionary class]] ? j : nil;
+            done(d, d ? 200 : 0, raw ?: @"");
+        }];
     }];
 }
 

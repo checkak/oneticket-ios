@@ -898,8 +898,13 @@
                         NSString *cm = json[@"comments"] ?: @"";
                         NSString *head = raw.length ? [raw substringToIndex:MIN((NSUInteger)260, raw.length)] : @"";
                         if (code == 200 && biz == 200) {
-                            [me log:@"✅ 下单成功 %@", cm];
-                            [me log:@"%@", head];
+                            NSArray *ords = json[@"data"][@"orders"];
+                            NSString *ordNo = @"";
+                            if ([ords isKindOfClass:[NSArray class]] && ords.count) {
+                                ordNo = ords[0][@"orderNumber"] ?: @"";
+                            }
+                            [me log:@"✅ 下单成功 订单号 %@", ordNo.length ? ordNo : @"(见返回)"];
+                            [me log:@"请立刻去「我的-订单」付款"];
                             [me stopMonitor];
                         } else {
                             [me log:@"✗ 业务码 %ld %@", (long)biz, cm];
