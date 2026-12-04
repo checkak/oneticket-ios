@@ -73,12 +73,11 @@
     _loaded = NO;
 }
 
-#pragma mark - 查询串
+#pragma mark - WEB 端公共参数（H5 实测：terminalSrc/src=WEB, ver=4.71.7，不带 appId/merchantId）
 - (NSString *)queryString:(NSDictionary *)params {
-    NSMutableDictionary *q = [@{@"currency": @"CNY", @"lang": @"zh", @"terminalSrc": @"WEIXIN_MINI",
-                                @"utcOffset": @"480", @"ver": GW_VER, @"src": @"weixin_mini",
-                                @"merchantId": GW_MERCHANT, @"appId": GW_APPID,
-                                @"cityId": GW_CITY, @"siteId": GW_SITE} mutableCopy];
+    NSMutableDictionary *q = [@{@"currency": @"CNY", @"lang": @"zh",
+                                @"terminalSrc": @"WEB", @"utcOffset": @"480",
+                                @"ver": GW_VER, @"src": @"WEB"} mutableCopy];
     if (params.count) [q addEntriesFromDictionary:params];
     NSMutableArray *pairs = [NSMutableArray array];
     for (NSString *k in q) {
@@ -95,7 +94,7 @@
     }
 }
 
-#pragma mark - 请求（相对路径，确保同源）
+#pragma mark - 请求（同源，浏览器环境，自动过 WAF）
 - (void)get:(NSString *)path params:(NSDictionary *)params completion:(void (^)(id, NSString *))done {
     NSString *url = [NSString stringWithFormat:@"%@?%@", path, [self queryString:params]];
     NSString *token = [API shared].token ?: @"";
@@ -103,7 +102,7 @@
         @"(function(){var u='%@';var tk='%@';"
         "var o=(location.origin||'');"
         "if(o.indexOf('caiyicloud')<0){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR not_on_site '+o});return;}"
-        "fetch(u,{credentials:'include',headers:{'access-token':tk}})"
+        "fetch(u,{credentials:'include',headers:{'access-token':tk,'src':'WEB','terminal-src':'WEB','utc-offset':'480','ver':'4.71.7'}})"
         ".then(function(r){return r.text();})"
         ".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
         ".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
@@ -126,7 +125,7 @@
         @"(function(){var u='%@';var tk='%@';var b='%@';"
         "var o=(location.origin||'');"
         "if(o.indexOf('caiyicloud')<0){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR not_on_site '+o});return;}"
-        "fetch(u,{method:'POST',credentials:'include',headers:{'access-token':tk,'content-type':'application/json'},body:b})"
+        "fetch(u,{method:'POST',credentials:'include',headers:{'access-token':tk,'src':'WEB','terminal-src':'WEB','utc-offset':'480','ver':'4.71.7','content-type':'application/json'},body:b})"
         ".then(function(r){return r.text();})"
         ".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
         ".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
@@ -151,7 +150,7 @@
     }];
 }
 
-#pragma mark - WKScriptMessageHandler
+#pragma mark - message
 - (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m {
     NSDictionary *d = m.body;
     if (![d isKindOfClass:[NSDictionary class]]) return;

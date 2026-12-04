@@ -601,6 +601,7 @@
             self->_listCount.text = [NSString stringWithFormat:@"%lu", (unsigned long)items.count];
             [self->_table reloadData];
             [self log:@"票档 %lu 个", (unsigned long)items.count];
+            [self reloadAudiences];
         });
     }];
 }
@@ -620,7 +621,7 @@
 
 - (void)reloadAudiences {
     [self log:@"拉取观演人..."];
-    [[API shared] audiences:^(NSArray *items, NSString *diag, NSError *err) {
+    [[API shared] audiencesForSession:_sessionId completion:^(NSArray *items, NSString *diag, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (err) { [self log:@"观演人错误 %@", err.localizedDescription]; return; }
             self->_audiences = items ?: @[];
