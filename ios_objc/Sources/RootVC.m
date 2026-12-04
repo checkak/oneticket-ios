@@ -631,13 +631,21 @@
                         [[API shared] createOrder:me->_showId session:me->_sessionId sku:pid
                                             price:[p[@"originalPrice"] doubleValue]
                                         audiences:auds
-                                       completion:^(NSInteger code, NSString *raw) {
+                                       completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
                             dispatch_async(dispatch_get_main_queue(), ^{
-                                NSString *head = raw.length ? [raw substringToIndex:MIN((NSUInteger)40, raw.length)] : @"";
-                                if (code == 200) [me log:@"✅ 下单成功 %@", head];
-                                else [me log:@"⚠️ 被拦 %ld %@", (long)code, head];
+                                NSString *head = raw.length ? [raw substringToIndex:MIN((NSUInteger)80, raw.length)] : @"";
+                                NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
+                                NSString *cm = json[@"comments"] ?: @"";
+                                if (code == 200 && biz == 200) {
+                                    [me log:@"✅ 下单成功(%@) %@", cm, head];
+                                } else if (code == 200) {
+                                    [me log:@"⏳ 业务码 %ld %@ %@", (long)biz, cm, head];
+                                } else {
+                                    [me log:@"⚠️ HTTP %ld %@", (long)code, head];
+                                }
                             });
                         }];
+                        return;   // 一轮只下一单
                     }
                 }
             }

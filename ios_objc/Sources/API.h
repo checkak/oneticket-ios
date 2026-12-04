@@ -36,6 +36,6 @@ extern NSString *const GW_VER;
 // 下单：audIds 为空则按游客单张下单；否则每个观演人一张票
 - (void)createOrder:(NSString *)showId session:(NSString *)sessionId sku:(NSString *)skuId
               price:(double)price audiences:(NSArray *)audIds
-         completion:(void (^)(NSInteger code, NSString *raw))done;
+         completion:(void (^)(NSDictionary *json, NSInteger httpCode, NSString *raw))done;
 
 @end

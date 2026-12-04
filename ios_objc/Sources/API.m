@@ -181,7 +181,7 @@ static NSString *const kUA = @"Mozilla/5.0 (iPhone; CPU iPhone OS 16_2 like Mac 
 
 - (void)createOrder:(NSString *)showId session:(NSString *)sessionId sku:(NSString *)skuId
               price:(double)price audiences:(NSArray *)audIds
-         completion:(void (^)(NSInteger, NSString *))done {
+         completion:(void (^)(NSDictionary *, NSInteger, NSString *))done {
     NSString *p = [NSString stringWithFormat:@"%.2f", price];
 
     // 每个观演人一张票；未选观演人则一张游客票
@@ -220,7 +220,8 @@ static NSString *const kUA = @"Mozilla/5.0 (iPhone; CPU iPhone OS 16_2 like Mac 
     [self request:@"/cyy_gatewayapi/trade/buyer/order/cart/v1/create_order"
            method:@"POST" params:nil body:body
        completion:^(id json, NSInteger code, NSString *raw, NSError *err) {
-        done(code, raw ?: (err ? err.localizedDescription : @""));
+        id j = [json isKindOfClass:[NSDictionary class]] ? json : nil;
+        done(j, code, raw ?: (err ? err.localizedDescription : @""));
     }];
 }
 

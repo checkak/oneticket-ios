@@ -5,6 +5,7 @@
 @interface WebBridge () <WKScriptMessageHandler, WKNavigationDelegate>
 @property (nonatomic, strong) WKWebView *web;
 @property (nonatomic, strong) NSMutableDictionary *callbacks;
+@property (nonatomic, strong) NSMutableArray *pending;
 @property (nonatomic, assign) NSInteger seq;
 @property (nonatomic, assign) BOOL loaded;
 @end
@@ -22,13 +23,14 @@
     self = [super init];
     if (self) {
         _callbacks = [NSMutableDictionary dictionary];
+        _pending = [NSMutableArray array];
         _seq = 1;
         WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
         WKUserContentController *ucc = [[WKUserContentController alloc] init];
         [ucc addScriptMessageHandler:self name:@"bridge"];
         cfg.userContentController = ucc;
         _web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 1, 1) configuration:cfg];
-        _web.alpha = 0.01;
+        _web.alpha = 0.02;
         _web.userInteractionEnabled = NO;
         _web.navigationDelegate = self;
     }
@@ -50,6 +52,7 @@
 }
 
 - (void)loadHome {
+    _loaded = NO;
     [_web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:GW_HOST]]];
 }
 
@@ -57,13 +60,20 @@
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
     _loaded = YES;
+    NSArray *jobs = [_pending copy];
+    [_pending removeAllObjects];
+    for (dispatch_block_t b in jobs) b();
 }
 
 - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
     _loaded = NO;
 }
 
-#pragma mark - 请求
+- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    _loaded = NO;
+}
+
+#pragma mark - 查询串
 - (NSString *)queryString:(NSDictionary *)params {
     NSMutableDictionary *q = [@{@"currency": @"CNY", @"lang": @"zh", @"terminalSrc": @"WEIXIN_MINI",
                                 @"utcOffset": @"480", @"ver": GW_VER, @"src": @"weixin_mini",
@@ -77,55 +87,68 @@
     return [pairs componentsJoinedByString:@"&"];
 }
 
-- (void)run:(NSString *)jsJson completion:(void (^)(id, NSString *))done {
-    NSString *key = [NSString stringWithFormat:@"cb%ld", (long)(_seq++)];
-    NSInteger tag = _seq;
-    self.callbacks[key] = [done copy];
-    NSString *script = [jsJson stringByReplacingOccurrencesOfString:@"__CB__" withString:key];
-    __weak typeof(self) ws = self;
-    [_web evaluateJavaScript:script completionHandler:^(id result, NSError *error) {
-        if (error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                void (^cb)(id, NSString *) = ws.callbacks[key];
-                if (cb) { cb(nil, [NSString stringWithFormat:@"JS错误 %@", error.localizedDescription]); }
-                [ws.callbacks removeObjectForKey:key];
-            });
-        }
-    }];
-    (void)tag;
+- (void)whenReady:(dispatch_block_t)job {
+    if (_loaded) { job(); return; }
+    [_pending addObject:[job copy]];
+    if (_web.URL == nil || ![[_web.URL absoluteString] containsString:@"caiyicloud"]) {
+        [self loadHome];
+    }
 }
 
+#pragma mark - 请求（相对路径，确保同源）
 - (void)get:(NSString *)path params:(NSDictionary *)params completion:(void (^)(id, NSString *))done {
-    NSString *qs = [self queryString:params];
-    NSString *url = [NSString stringWithFormat:@"%@%@?%@", GW_HOST, path, qs];
+    NSString *url = [NSString stringWithFormat:@"%@?%@", path, [self queryString:params]];
     NSString *token = [API shared].token ?: @"";
     NSString *js = [NSString stringWithFormat:
-        @"(function(){var u='%@';fetch(u,{credentials:'include',headers:{'access-token':'%@'}})"
-        @".then(function(r){return r.text();})"
-        @".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
-        @".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
+        @"(function(){var u='%@';var tk='%@';"
+        "var o=(location.origin||'');"
+        "if(o.indexOf('caiyicloud')<0){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR not_on_site '+o});return;}"
+        "fetch(u,{credentials:'include',headers:{'access-token':tk}})"
+        ".then(function(r){return r.text();})"
+        ".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
+        ".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
         url, token];
     [self run:js completion:done];
 }
 
 - (void)post:(NSString *)path params:(NSDictionary *)params body:(NSDictionary *)body
   completion:(void (^)(id, NSString *))done {
-    NSString *qs = [self queryString:params];
-    NSString *url = [NSString stringWithFormat:@"%@%@?%@", GW_HOST, path, qs];
+    NSString *url = [NSString stringWithFormat:@"%@?%@", path, [self queryString:params]];
     NSString *token = [API shared].token ?: @"";
     NSString *bodyJSON = @"{}";
     if (body) {
         NSData *d = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
         if (d) bodyJSON = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
     }
+    bodyJSON = [bodyJSON stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+    bodyJSON = [bodyJSON stringByReplacingOccurrencesOfString:@"'" withString:@"\\'"];
     NSString *js = [NSString stringWithFormat:
-        @"(function(){var u='%@';var b='%@';"
-        "fetch(u,{method:'POST',credentials:'include',headers:{'access-token':'%@','content-type':'application/json'},body:b})"
+        @"(function(){var u='%@';var tk='%@';var b='%@';"
+        "var o=(location.origin||'');"
+        "if(o.indexOf('caiyicloud')<0){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR not_on_site '+o});return;}"
+        "fetch(u,{method:'POST',credentials:'include',headers:{'access-token':tk,'content-type':'application/json'},body:b})"
         ".then(function(r){return r.text();})"
         ".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
         ".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
-        url, [bodyJSON stringByReplacingOccurrencesOfString:@"'" withString:@"\\'"], token];
+        url, token, bodyJSON];
     [self run:js completion:done];
+}
+
+- (void)run:(NSString *)jsJson completion:(void (^)(id, NSString *))done {
+    NSString *key = [NSString stringWithFormat:@"cb%ld", (long)(_seq++)];
+    self.callbacks[key] = [done copy];
+    NSString *script = [jsJson stringByReplacingOccurrencesOfString:@"__CB__" withString:key];
+    __weak typeof(self) ws = self;
+    [self whenReady:^{
+        [ws.web evaluateJavaScript:script completionHandler:^(id result, NSError *error) {
+            if (!error) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                void (^cb)(id, NSString *) = ws.callbacks[key];
+                if (cb) cb(nil, [NSString stringWithFormat:@"JS错误 %@", error.localizedDescription]);
+                [ws.callbacks removeObjectForKey:key];
+            });
+        }];
+    }];
 }
 
 #pragma mark - WKScriptMessageHandler
@@ -139,8 +162,10 @@
     if (!cb) return;
     [self.callbacks removeObjectForKey:k];
     id json = nil;
-    if (t.length) json = [NSJSONSerialization JSONObjectWithData:[t dataUsingEncoding:NSUTF8StringEncoding]
-                                                         options:0 error:nil];
+    if (t.length) {
+        json = [NSJSONSerialization JSONObjectWithData:[t dataUsingEncoding:NSUTF8StringEncoding]
+                                               options:0 error:nil];
+    }
     dispatch_async(dispatch_get_main_queue(), ^{ cb(json, t); });
 }
 
