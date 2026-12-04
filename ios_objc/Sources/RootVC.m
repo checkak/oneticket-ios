@@ -8,6 +8,7 @@
 #import "ScheduleVC.h"
 #import "WebBridge.h"
 #import "Theme.h"
+#import <AudioToolbox/AudioToolbox.h>
 
 @interface RootVC () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate> {
     UIScrollView *_scroll;
@@ -50,6 +51,7 @@
     NSString *_sessionShortText;  // 票档行中间的演出时间
     UIButton *_sessionBtn;        // 场次下拉
     NSString *_selectedPlanId;    // 当前选中的票档
+    NSMutableDictionary *_lastStock;   // seatPlanId -> 上次可购数（回流检测）
     NSLayoutConstraint *_headLeadNarrow, *_headTrailNarrow, *_metaLeadNarrow, *_metaTrailNarrow;
     NSLayoutConstraint *_headLeadWide, *_headTrailWide, *_metaLeadWide, *_metaTrailWide;
     BOOL _submitting;                // 是否有提交在飞行中
@@ -65,6 +67,7 @@
     _shows = @[]; _sessions = @[]; _plans = @[]; _audiences = @[];
     _pickedAud = [NSMutableSet set]; _logs = [NSMutableArray array]; _fired = [NSMutableSet set];
     _lastTry = [NSMutableDictionary dictionary];
+    _lastStock = [NSMutableDictionary dictionary];
     _threshold = 1; _intervalMs = 1000; _tableMode = 0;
 
     [[WebBridge shared] attachTo:self.view];
@@ -759,6 +762,7 @@
     _sessionName = s[@"sessionName"];
     _sessionSaleText = nil;
     _selectedPlanId = nil;                      // 换场次后清掉旧选中
+    [_lastStock removeAllObjects];              // 换场次重置回流基线
     _sessionShortText = [self shortTime:_sessionName];
     if (_sessionName.length) {
         [_sessionBtn setTitle:[NSString stringWithFormat:@"%@ ▾", _sessionShortText ?: _sessionName]
@@ -1043,6 +1047,15 @@
     [self log:@"监控已停止"];
 }
 
+// 回流 / 下单成功时的强提醒：提示音 + 震动
+- (void)beep {
+    AudioServicesPlaySystemSound(1007);              // 三全音
+    AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
+    UINotificationFeedbackGenerator *g = [[UINotificationFeedbackGenerator alloc] init];
+    [g prepare];
+    [g notificationOccurred:UINotificationFeedbackTypeSuccess];
+}
+
 - (void)tick {
     __weak typeof(self) weakSelf = self;
     [[API shared] seatPlans:_showId session:_sessionId completion:^(NSArray *items, NSError *err) {
@@ -1063,14 +1076,30 @@
                 NSInteger cnt = [p[@"canBuyCount"] integerValue];
                 BOOL stop = [p[@"isStopSale"] boolValue];
                 NSString *pid = p[@"seatPlanId"];
-                if (cnt < me->_threshold || stop) continue;
 
-                // 冷却：同一票档失败后隔 RETRY_GAP 秒再试（不再"只试一次"）
+                // ---- 回流检测：上一次 0 张，这次有货 → 退票回流，立即抢（无视阈值）----
+                NSInteger oldCnt = [me->_lastStock[pid] integerValue];
+                me->_lastStock[pid] = @(cnt);
+                BOOL reflow = (!stop && oldCnt == 0 && cnt > 0);
+                if (reflow) {
+                    [me log:@"🔥 回流票出现 %@ %ld 张（0 → %ld）", p[@"seatPlanName"], (long)cnt, (long)cnt];
+                    [me beep];
+                }
+
+                BOOL hitThreshold = (!stop && cnt >= me->_threshold);
+                if (!hitThreshold && !reflow) continue;
+
+                // 冷却：同一票档失败后隔 2 秒再试（不再"只试一次"）
                 NSDate *last = me->_lastTry[pid];
                 if (last && -[last timeIntervalSinceNow] < 2.0) continue;
                 me->_lastTry[pid] = [NSDate date];
 
-                [me log:@"%@ 可购 %ld 张，提交订单...", p[@"seatPlanName"], (long)cnt];
+                if (reflow) {
+                    [me log:@"⚡ 回流命中 %@，立即提交", p[@"seatPlanName"]];
+                } else {
+                    [me log:@"%@ 可购 %ld 张（阈值 %ld），提交订单...",
+                         p[@"seatPlanName"], (long)cnt, (long)me->_threshold];
+                }
                 if (!me->_autoSwitch.isOn) {
                     [me log:@"（自动下单未开启，仅提示）"];
                     continue;
@@ -1094,6 +1123,7 @@
                                 ordNo = ords[0][@"orderNumber"] ?: @"";
                             }
                             [me log:@"✅ 下单成功 订单号 %@", ordNo.length ? ordNo : @"(见返回)"];
+                            [me beep];
                             [me log:@"请立刻去「我的-订单」付款"];
                             [me stopMonitor];
                         } else {
