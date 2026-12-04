@@ -113,7 +113,7 @@
 #pragma mark - 顶部
 - (void)buildTop {
     UIView *top = [[UIView alloc] init];
-    [top.heightAnchor constraintEqualToConstant:78].active = YES;
+    [top.heightAnchor constraintEqualToConstant:52].active = YES;
 
     UILabel *title = [[UILabel alloc] init];
     title.translatesAutoresizingMaskIntoConstraints = NO;
@@ -131,7 +131,7 @@
 
     [NSLayoutConstraint activateConstraints:@[
         [title.leadingAnchor constraintEqualToAnchor:top.leadingAnchor constant:4],
-        [title.bottomAnchor constraintEqualToAnchor:top.bottomAnchor constant:-6],
+        [title.topAnchor constraintEqualToAnchor:top.topAnchor constant:2],
         [loginBtn.trailingAnchor constraintEqualToAnchor:top.trailingAnchor constant:-4],
         [loginBtn.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
     ]];
@@ -333,8 +333,9 @@
 
     _audRow = [[UIStackView alloc] init];
     _audRow.translatesAutoresizingMaskIntoConstraints = NO;
-    _audRow.axis = UILayoutConstraintAxisHorizontal;
+    _audRow.axis = UILayoutConstraintAxisVertical;   // 纵向排列
     _audRow.spacing = 8;
+    _audRow.alignment = UIStackViewAlignmentFill;
     [card addSubview:_audRow];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -347,7 +348,6 @@
         [_audRow.topAnchor constraintEqualToAnchor:head.bottomAnchor constant:12],
         [_audRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
         [_audRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
-        [_audRow.heightAnchor constraintEqualToConstant:34],
         [_audRow.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-18],
     ]];
 }
@@ -678,11 +678,11 @@
 - (void)askLogin {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"登录"
         message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"网页登录（推荐）" style:UIAlertActionStyleDefault
+    [sheet addAction:[UIAlertAction actionWithTitle:@"登录" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) { [self openWebLogin]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"粘贴 cURL / token" style:UIAlertActionStyleDefault
+    [sheet addAction:[UIAlertAction actionWithTitle:@"粘贴账号数据" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) { [self askPasteLogin]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"导出当前 token" style:UIAlertActionStyleDefault
+    [sheet addAction:[UIAlertAction actionWithTitle:@"导出当前数据" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) { [self exportToken]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:sheet animated:YES completion:nil];
@@ -778,6 +778,14 @@
         [me refreshSlab];
     };
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    if (@available(iOS 15.0, *)) {
+        if (nav.sheetPresentationController) {
+            nav.sheetPresentationController.detents = @[UISheetPresentationControllerDetent.mediumDetent,
+                                                        UISheetPresentationControllerDetent.largeDetent];
+            nav.sheetPresentationController.prefersGrabberVisible = YES;
+        }
+    }
     [self presentViewController:nav animated:YES completion:nil];
 }
 
