@@ -6,6 +6,7 @@
 #import "API.h"
 #import "LoginWebVC.h"
 #import "ScheduleVC.h"
+#import "ReflowVC.h"
 #import "WebBridge.h"
 #import "Theme.h"
 #import <AudioToolbox/AudioToolbox.h>
@@ -461,6 +462,15 @@
     [schedBtn.heightAnchor constraintEqualToConstant:44].active = YES;
     [schedBtn addTarget:self action:@selector(askSchedule) forControlEvents:UIControlEventTouchUpInside];
 
+    UIButton *reflowBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    reflowBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [reflowBtn setTitle:@"🔥 回流模式" forState:UIControlStateNormal];
+    [Theme styleCapsuleOutline:reflowBtn];
+    reflowBtn.layer.cornerRadius = 17;
+    [reflowBtn.heightAnchor constraintEqualToConstant:34].active = YES;
+    [reflowBtn addTarget:self action:@selector(openReflow) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:reflowBtn];
+
     UILabel *schedLabel = [self metaLabel:@"当前未设置抢票时间哦~"];
     schedLabel.textAlignment = NSTextAlignmentLeft;
     schedLabel.numberOfLines = 1;
@@ -499,6 +509,11 @@
         // 设定定时（与上一行拉开 26pt）
         [schedBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
         [schedBtn.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:30],
+
+        // 回流模式入口：设定定时同排右侧
+        [reflowBtn.centerYAnchor constraintEqualToAnchor:schedBtn.centerYAnchor],
+        [reflowBtn.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
+        [reflowBtn.widthAnchor constraintEqualToConstant:110],
 
         // 定时状态：按钮下方，左对齐
         [schedLabel.topAnchor constraintEqualToAnchor:schedBtn.bottomAnchor constant:12],
@@ -999,6 +1014,30 @@
         }
     }
     [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)openReflow {
+    if (!_showId.length || !_sessionId.length) {
+        [self log:@"先选演出和场次，再开回流模式"];
+        return;
+    }
+    ReflowVC *vc = [[ReflowVC alloc] init];
+    vc.showId = _showId;
+    vc.sessionId = _sessionId;
+    vc.showName = _showName;
+    vc.sessionName = _sessionName;
+    vc.audienceIds = [_pickedAud allObjects] ?: @[];
+    vc.planCount = _plans.count;
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    if (@available(iOS 15.0, *)) {
+        if (nav.sheetPresentationController) {
+            nav.sheetPresentationController.detents = @[UISheetPresentationControllerDetent.largeDetent];
+            nav.sheetPresentationController.prefersGrabberVisible = YES;
+        }
+    }
+    [self presentViewController:nav animated:YES completion:nil];
+    [self log:@"打开回流模式（只抓 0→N 回流票）"];
 }
 
 - (void)clockTick {

@@ -1,0 +1,364 @@
+//
+//  ReflowVC.m —— 回流模式（独立页面，只抓 0→N 的回流票，与常规监控互不干扰）
+//
+#import "ReflowVC.h"
+#import "API.h"
+#import "Theme.h"
+#import <AudioToolbox/AudioToolbox.h>
+
+@interface ReflowVC () <UITextFieldDelegate> {
+    UILabel *_info;
+    UILabel *_hint;
+    UITextField *_thrField;
+    UITextField *_ivField;
+    UISwitch *_autoSwitch;
+    UIButton *_runBtn;
+    UITextView *_log;
+    UIView *_logCard;
+    NSMutableArray *_logs;
+    NSMutableDictionary *_lastStock;
+    NSMutableDictionary *_lastTry;
+    NSTimer *_timer;
+    BOOL _submitting;
+    NSInteger _thr;
+    NSInteger _iv;
+    NSInteger _reflowHits;
+}
+@end
+
+@implementation ReflowVC
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"回流模式";
+    self.view.backgroundColor = [Theme paper];
+    _logs = [NSMutableArray array];
+    _lastStock = [NSMutableDictionary dictionary];
+    _lastTry = [NSMutableDictionary dictionary];
+    _thr = 1;
+    _iv = 300;                     // 回流模式默认更快
+
+    self.navigationItem.rightBarButtonItem =
+        [[UIBarButtonItem alloc] initWithTitle:@"关闭" style:UIBarButtonItemStyleDone
+                                        target:self action:@selector(close)];
+
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    [self.view addSubview:scroll];
+
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = [Theme cardGap];
+    [scroll addSubview:stack];
+
+    // ---------- 标题 ----------
+    UILabel *title = [[UILabel alloc] init];
+    title.text = @"回流模式。";
+    title.font = [Theme display];
+    title.textColor = [Theme ink];
+    [stack addArrangedSubview:title];
+
+    // ---------- 任务卡 ----------
+    UIView *taskCard = [[UIView alloc] init];
+    [Theme stylePebble:taskCard];
+    _info = [[UILabel alloc] init];
+    _info.translatesAutoresizingMaskIntoConstraints = NO;
+    _info.numberOfLines = 0;
+    _info.font = [Theme body];
+    _info.textColor = [Theme text];
+    _info.text = [NSString stringWithFormat:@"演出：%@\n场次：%@\n观演人：%lu 位 · 票档：%ld 档",
+                  _showName ?: @"-", _sessionName ?: @"-",
+                  (unsigned long)_audienceIds.count, (long)_planCount];
+    [taskCard addSubview:_info];
+    [NSLayoutConstraint activateConstraints:@[
+        [_info.topAnchor constraintEqualToAnchor:taskCard.topAnchor constant:18],
+        [_info.leadingAnchor constraintEqualToAnchor:taskCard.leadingAnchor constant:18],
+        [_info.trailingAnchor constraintEqualToAnchor:taskCard.trailingAnchor constant:-18],
+        [_info.bottomAnchor constraintEqualToAnchor:taskCard.bottomAnchor constant:-18],
+    ]];
+    [stack addArrangedSubview:taskCard];
+
+    // ---------- 参数卡 ----------
+    UIView *paramCard = [[UIView alloc] init];
+    [Theme stylePebble:paramCard];
+    [stack addArrangedSubview:paramCard];
+
+    UILabel *ph = [[UILabel alloc] init];
+    ph.translatesAutoresizingMaskIntoConstraints = NO;
+    ph.text = @"回流参数";
+    ph.font = [Theme sectionHead];
+    ph.textColor = [Theme ink];
+    [paramCard addSubview:ph];
+
+    UILabel *l1 = [self label:@"库存阈值"];
+    UILabel *l2 = [self label:@"间隔(ms)"];
+    UILabel *l3 = [self label:@"自动下单"];
+    _thrField = [self field:@"1" width:56];
+    _ivField = [self field:@"300" width:66];
+    _autoSwitch = [[UISwitch alloc] init];
+    _autoSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    _autoSwitch.onTintColor = [Theme ink];
+
+    _runBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    _runBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [_runBtn setTitle:@"🔥 启动回流监控" forState:UIControlStateNormal];
+    [Theme styleCapsuleDark:_runBtn];
+    _runBtn.layer.cornerRadius = 22;
+    [_runBtn.heightAnchor constraintEqualToConstant:44].active = YES;
+    [_runBtn addTarget:self action:@selector(toggle) forControlEvents:UIControlEventTouchUpInside];
+
+    for (UIView *v in @[l1, l2, l3, _thrField, _ivField, _autoSwitch, _runBtn]) [paramCard addSubview:v];
+
+    UILabel *rule = [[UILabel alloc] init];
+    rule.translatesAutoresizingMaskIntoConstraints = NO;
+    rule.backgroundColor = [Theme hairline];
+    [paramCard addSubview:rule];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [ph.topAnchor constraintEqualToAnchor:paramCard.topAnchor constant:16],
+        [ph.leadingAnchor constraintEqualToAnchor:paramCard.leadingAnchor constant:18],
+
+        [rule.topAnchor constraintEqualToAnchor:ph.bottomAnchor constant:10],
+        [rule.leadingAnchor constraintEqualToAnchor:paramCard.leadingAnchor constant:18],
+        [rule.trailingAnchor constraintEqualToAnchor:paramCard.trailingAnchor constant:-18],
+        [rule.heightAnchor constraintEqualToConstant:1],
+
+        [l1.leadingAnchor constraintEqualToAnchor:paramCard.leadingAnchor constant:18],
+        [l1.topAnchor constraintEqualToAnchor:rule.bottomAnchor constant:16],
+        [_thrField.centerYAnchor constraintEqualToAnchor:l1.centerYAnchor],
+        [_thrField.leadingAnchor constraintEqualToAnchor:l1.trailingAnchor constant:8],
+
+        [l2.leadingAnchor constraintEqualToAnchor:_thrField.trailingAnchor constant:16],
+        [l2.centerYAnchor constraintEqualToAnchor:l1.centerYAnchor],
+        [_ivField.centerYAnchor constraintEqualToAnchor:l1.centerYAnchor],
+        [_ivField.leadingAnchor constraintEqualToAnchor:l2.trailingAnchor constant:8],
+
+        [l3.leadingAnchor constraintEqualToAnchor:paramCard.leadingAnchor constant:18],
+        [l3.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:22],
+        [_autoSwitch.centerYAnchor constraintEqualToAnchor:l3.centerYAnchor],
+        [_autoSwitch.leadingAnchor constraintEqualToAnchor:l3.trailingAnchor constant:10],
+
+        [_runBtn.leadingAnchor constraintEqualToAnchor:paramCard.leadingAnchor constant:18],
+        [_runBtn.trailingAnchor constraintEqualToAnchor:paramCard.trailingAnchor constant:-18],
+        [_runBtn.topAnchor constraintEqualToAnchor:l3.bottomAnchor constant:24],
+        [_runBtn.bottomAnchor constraintEqualToAnchor:paramCard.bottomAnchor constant:-18],
+    ]];
+
+    // ---------- 日志 ----------
+    _logCard = [[UIView alloc] init];
+    _logCard.translatesAutoresizingMaskIntoConstraints = NO;
+    [Theme addBasaltGradient:_logCard];
+    [stack addArrangedSubview:_logCard];
+
+    UILabel *lh = [[UILabel alloc] init];
+    lh.translatesAutoresizingMaskIntoConstraints = NO;
+    lh.text = @"回流日志";
+    lh.font = [Theme meta];
+    lh.textColor = [UIColor colorWithWhite:1 alpha:0.6];
+    [_logCard addSubview:lh];
+
+    _hint = [[UILabel alloc] init];
+    _hint.translatesAutoresizingMaskIntoConstraints = NO;
+    _hint.font = [Theme meta];
+    _hint.textColor = [UIColor colorWithWhite:1 alpha:0.8];
+    _hint.textAlignment = NSTextAlignmentRight;
+    _hint.text = @"待启动";
+    [_logCard addSubview:_hint];
+
+    _log = [[UITextView alloc] init];
+    _log.translatesAutoresizingMaskIntoConstraints = NO;
+    _log.editable = NO;
+    _log.backgroundColor = [UIColor clearColor];
+    _log.font = [Theme mono];
+    _log.textColor = [UIColor colorWithWhite:0.92 alpha:1];
+    [_logCard addSubview:_log];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [lh.topAnchor constraintEqualToAnchor:_logCard.topAnchor constant:16],
+        [lh.leadingAnchor constraintEqualToAnchor:_logCard.leadingAnchor constant:18],
+        [_hint.centerYAnchor constraintEqualToAnchor:lh.centerYAnchor],
+        [_hint.trailingAnchor constraintEqualToAnchor:_logCard.trailingAnchor constant:-18],
+
+        [_log.topAnchor constraintEqualToAnchor:lh.bottomAnchor constant:8],
+        [_log.leadingAnchor constraintEqualToAnchor:_logCard.leadingAnchor constant:14],
+        [_log.trailingAnchor constraintEqualToAnchor:_logCard.trailingAnchor constant:-14],
+        [_log.heightAnchor constraintEqualToConstant:220],
+        [_log.bottomAnchor constraintEqualToAnchor:_logCard.bottomAnchor constant:-14],
+    ]];
+
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+
+        [stack.topAnchor constraintEqualToAnchor:scroll.topAnchor constant:8],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor constant:[Theme pageMargin]],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.trailingAnchor constant:-[Theme pageMargin]],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:-24],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.widthAnchor constant:-2 * [Theme pageMargin]],
+    ]];
+
+    [self log:@"只抓 0→N 的回流票，与常规监控互不影响"];
+}
+
+- (UILabel *)label:(NSString *)t {
+    UILabel *l = [[UILabel alloc] init];
+    l.translatesAutoresizingMaskIntoConstraints = NO;
+    l.text = t;
+    l.font = [Theme body];
+    l.textColor = [Theme text];
+    return l;
+}
+
+- (UITextField *)field:(NSString *)v width:(CGFloat)w {
+    UITextField *f = [[UITextField alloc] init];
+    f.translatesAutoresizingMaskIntoConstraints = NO;
+    f.text = v;
+    f.font = [Theme body];
+    f.textColor = [Theme ink];
+    f.textAlignment = NSTextAlignmentCenter;
+    f.backgroundColor = [Theme chip];
+    f.layer.cornerRadius = 14;
+    f.layer.cornerCurve = kCACornerCurveContinuous;
+    f.keyboardType = UIKeyboardTypeNumberPad;
+    [f.widthAnchor constraintEqualToConstant:w].active = YES;
+    [f.heightAnchor constraintEqualToConstant:32].active = YES;
+    return f;
+}
+
+- (void)close {
+    [_timer invalidate]; _timer = nil;
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+#pragma mark - 日志
+- (void)log:(NSString *)fmt, ... {
+    va_list ap; va_start(ap, fmt);
+    NSString *s = [[NSString alloc] initWithFormat:fmt arguments:ap];
+    va_end(ap);
+    NSDateFormatter *f = [[NSDateFormatter alloc] init];
+    f.dateFormat = @"HH:mm:ss";
+    NSString *line = [NSString stringWithFormat:@"[%@] %@", [f stringFromDate:[NSDate date]], s];
+    [_logs addObject:line];
+    if (_logs.count > 150) [_logs removeObjectAtIndex:0];
+
+    BOOL hot = ([s containsString:@"回流"] || [s containsString:@"命中"] || [s containsString:@"下单"]);
+    NSMutableAttributedString *as =
+        [[NSMutableAttributedString alloc] initWithAttributedString:
+            (_log.attributedText ?: [[NSAttributedString alloc] initWithString:@""])];
+    [as appendAttributedString:[[NSAttributedString alloc]
+        initWithString:[line stringByAppendingString:@"\n"]
+            attributes:@{NSForegroundColorAttributeName: hot
+                            ? [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0]
+                            : [UIColor colorWithWhite:0.92 alpha:1],
+                         NSFontAttributeName: hot
+                            ? ([UIFont fontWithName:@"Menlo-Bold" size:11] ?: [UIFont boldSystemFontOfSize:11])
+                            : [Theme mono]}]];
+    _log.attributedText = as;
+    if (as.length) [_log scrollRangeToVisible:NSMakeRange(as.length - 1, 1)];
+}
+
+- (void)beep {
+    AudioServicesPlaySystemSound(1007);
+    AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
+}
+
+#pragma mark - 启停
+- (void)toggle {
+    if (_timer) { [self stop]; return; }
+    if (!_showId.length || !_sessionId.length) { [self log:@"缺少场次信息，回首页选演出"]; return; }
+    _thr = MAX([_thrField.text integerValue], 1);
+    _iv = MAX([_ivField.text integerValue], 150);
+    [_lastStock removeAllObjects];
+    [_lastTry removeAllObjects];
+    _reflowHits = 0;
+    _submitting = NO;
+
+    [self log:@"回流监控已启动 间隔 %ldms 阈值 %ld 观演人 %lu",
+         (long)_iv, (long)_thr, (unsigned long)_audienceIds.count];
+    _hint.text = [NSString stringWithFormat:@"运行中 %ldms", (long)_iv];
+    [_runBtn setTitle:@"■ 停止回流监控" forState:UIControlStateNormal];
+    _runBtn.backgroundColor = [Theme runningBlue];
+    [_runBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+
+    _timer = [NSTimer scheduledTimerWithTimeInterval:_iv / 1000.0
+                                             target:self selector:@selector(tick)
+                                           userInfo:nil repeats:YES];
+    [self tick];
+}
+
+- (void)stop {
+    [_timer invalidate]; _timer = nil;
+    [_runBtn setTitle:@"🔥 启动回流监控" forState:UIControlStateNormal];
+    _runBtn.backgroundColor = [Theme ink];
+    [_runBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    _hint.text = [NSString stringWithFormat:@"已停止 · 命中 %ld 次", (long)_reflowHits];
+    [self log:@"回流监控已停止（累计回流命中 %ld 次）", (long)_reflowHits];
+}
+
+#pragma mark - 轮询
+- (void)tick {
+    __weak typeof(self) ws = self;
+    [[API shared] seatPlans:_showId session:_sessionId completion:^(NSArray *items, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ReflowVC *me = ws; if (!me || !me->_timer) return;
+            if (err) { [me log:@"轮询失败 %@", err.localizedDescription]; return; }
+            if (me->_submitting) return;
+
+            for (NSDictionary *p in items) {
+                NSString *pid = p[@"seatPlanId"];
+                NSInteger cnt = [p[@"canBuyCount"] integerValue];
+                BOOL stop = [p[@"isStopSale"] boolValue];
+                NSInteger old = [me->_lastStock[pid] integerValue];
+                me->_lastStock[pid] = @(cnt);
+
+                BOOL reflow = (!stop && old == 0 && cnt > 0 && cnt >= me->_thr);
+                if (!reflow) continue;
+
+                me->_reflowHits++;
+                [me log:@"🔥 回流票 %@ %ld 张（0 → %ld）", p[@"seatPlanName"], (long)cnt, (long)cnt];
+                [me beep];
+
+                NSDate *last = me->_lastTry[pid];
+                if (last && -[last timeIntervalSinceNow] < 2.0) continue;
+                me->_lastTry[pid] = [NSDate date];
+
+                if (!me->_autoSwitch.isOn) {
+                    [me log:@"⚡ 回流命中（自动下单未开，仅提示）"];
+                    continue;
+                }
+
+                me->_submitting = YES;
+                [me log:@"⚡ 立即提交 %@", p[@"seatPlanName"]];
+                [[API shared] createOrder:me->_showId session:me->_sessionId sku:pid
+                                    price:[p[@"originalPrice"] doubleValue]
+                                audiences:me->_audienceIds
+                               completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        me->_submitting = NO;
+                        NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
+                        NSString *cm = json[@"comments"] ?: @"";
+                        if (code == 200 && biz == 200) {
+                            NSArray *ords = json[@"data"][@"orders"];
+                            NSString *no = ([ords isKindOfClass:[NSArray class]] && ords.count)
+                                            ? (ords[0][@"orderNumber"] ?: @"") : @"";
+                            [me log:@"✅ 回流抢到 订单号 %@", no.length ? no : @"(见返回)"];
+                            [me log:@"请立刻去「我的-订单」付款"];
+                            [me beep];
+                            [me stop];
+                        } else {
+                            [me log:@"✗ 业务码 %ld %@", (long)biz, cm];
+                        }
+                    });
+                }];
+                return;   // 一轮只提交一笔
+            }
+        });
+    }];
+}
+
+@end
