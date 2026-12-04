@@ -18,7 +18,8 @@
     UILabel *_slabHead;        // 演出名
     UILabel *_slabMeta;        // 场次/票档/观演人
     UILabel *_slabStock;       // 可购数量
-    UIButton *_slabBtn;        // 启动/停止
+    UIButton *_slabBtn;        // 启动/停止常规监控
+    UIButton *_reflowBtn;      // 启动回流模式
 
     UITextField *_kw;
     UIButton *_searchBtn;
@@ -87,6 +88,7 @@
 
     [self buildTop];
     [self buildSlab];
+    [self buildActionRow];    // 双按钮：监控抢票 / 回流模式
     [self buildLogCard];      // 日志紧跟「当前任务」深色板
     [self buildSearchCard];
     [self buildListCard];
@@ -211,14 +213,6 @@
     _slabStock.textAlignment = NSTextAlignmentCenter;
     [_slab addSubview:_slabStock];
 
-    _slabBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    _slabBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    [_slabBtn setTitle:@"启动监控" forState:UIControlStateNormal];
-    [Theme styleCapsuleLight:_slabBtn];
-    _slabBtn.layer.cornerRadius = 22;                 // 高度 44 → 真胶囊
-    [_slabBtn.heightAnchor constraintEqualToConstant:44].active = YES;
-    [_slabBtn addTarget:self action:@selector(toggleMonitor) forControlEvents:UIControlEventTouchUpInside];
-    [_slab addSubview:_slabBtn];
 
     // 无海报时：文字占满宽度、居中
     _headLeadNarrow = [_slabHead.leadingAnchor constraintEqualToAnchor:_slab.leadingAnchor constant:20];
@@ -251,13 +245,37 @@
         [_slabStock.leadingAnchor constraintEqualToAnchor:_poster.trailingAnchor constant:14],
         [_slabStock.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-18],
 
-        [_slabBtn.topAnchor constraintEqualToAnchor:_slabStock.bottomAnchor constant:14],
-        [_slabBtn.centerXAnchor constraintEqualToAnchor:_slab.centerXAnchor],
-        [_slabBtn.bottomAnchor constraintEqualToAnchor:_slab.bottomAnchor constant:-18],
+        [_slabStock.bottomAnchor constraintEqualToAnchor:_slab.bottomAnchor constant:-20],
     ]];
 
-    // 海报高度不足时（标题短），保证底部约束不会把海报拉变形
-    [_poster.bottomAnchor constraintLessThanOrEqualToAnchor:_slabBtn.topAnchor constant:-12].active = YES;
+    // 海报高度不足时不会把卡片拉变形
+    [_poster.bottomAnchor constraintLessThanOrEqualToAnchor:_slab.bottomAnchor constant:-16].active = YES;
+}
+
+#pragma mark - 双按钮行（常规监控 / 回流模式）
+- (void)buildActionRow {
+    UIStackView *row = [[UIStackView alloc] init];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.spacing = 12;                       // 两个按钮之间留出间距
+    row.distribution = UIStackViewDistributionFillEqually;
+
+    _slabBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_slabBtn setTitle:@"启动监控抢票" forState:UIControlStateNormal];
+    [Theme styleCapsuleDark:_slabBtn];
+    _slabBtn.layer.cornerRadius = 24;       // 高度 48 → 真胶囊
+    [_slabBtn.heightAnchor constraintEqualToConstant:48].active = YES;
+    [_slabBtn addTarget:self action:@selector(toggleMonitor) forControlEvents:UIControlEventTouchUpInside];
+
+    _reflowBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_reflowBtn setTitle:@"启动回流模式" forState:UIControlStateNormal];
+    [Theme styleCapsuleDark:_reflowBtn];
+    _reflowBtn.layer.cornerRadius = 24;
+    [_reflowBtn.heightAnchor constraintEqualToConstant:48].active = YES;
+    [_reflowBtn addTarget:self action:@selector(openReflow) forControlEvents:UIControlEventTouchUpInside];
+
+    [row addArrangedSubview:_slabBtn];
+    [row addArrangedSubview:_reflowBtn];
+    [_stack addArrangedSubview:row];
 }
 
 #pragma mark - 搜索卡
@@ -462,15 +480,6 @@
     [schedBtn.heightAnchor constraintEqualToConstant:44].active = YES;
     [schedBtn addTarget:self action:@selector(askSchedule) forControlEvents:UIControlEventTouchUpInside];
 
-    UIButton *reflowBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    reflowBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    [reflowBtn setTitle:@"🔥 回流模式" forState:UIControlStateNormal];
-    [Theme styleCapsuleOutline:reflowBtn];
-    reflowBtn.layer.cornerRadius = 17;
-    [reflowBtn.heightAnchor constraintEqualToConstant:34].active = YES;
-    [reflowBtn addTarget:self action:@selector(openReflow) forControlEvents:UIControlEventTouchUpInside];
-    [card addSubview:reflowBtn];
-
     UILabel *schedLabel = [self metaLabel:@"当前未设置抢票时间哦~"];
     schedLabel.textAlignment = NSTextAlignmentLeft;
     schedLabel.numberOfLines = 1;
@@ -509,11 +518,6 @@
         // 设定定时（与上一行拉开 26pt）
         [schedBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
         [schedBtn.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:30],
-
-        // 回流模式入口：设定定时同排右侧
-        [reflowBtn.centerYAnchor constraintEqualToAnchor:schedBtn.centerYAnchor],
-        [reflowBtn.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
-        [reflowBtn.widthAnchor constraintEqualToConstant:110],
 
         // 定时状态：按钮下方，左对齐
         [schedLabel.topAnchor constraintEqualToAnchor:schedBtn.bottomAnchor constant:12],
@@ -1072,7 +1076,7 @@
     // 运行中：按钮切靛蓝底 + 白字，一眼可辨
     _slabBtn.backgroundColor = [Theme runningBlue];
     [_slabBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    [_slabBtn setTitle:@"停止监控" forState:UIControlStateNormal];
+    [_slabBtn setTitle:@"停止监控抢票" forState:UIControlStateNormal];
     _timer = [NSTimer scheduledTimerWithTimeInterval:_intervalMs / 1000.0
                                              target:self selector:@selector(tick)
                                            userInfo:nil repeats:YES];
@@ -1080,9 +1084,9 @@
 
 - (void)stopMonitor {
     [_timer invalidate]; _timer = nil;
-    _slabBtn.backgroundColor = [UIColor colorWithWhite:0.97 alpha:1];
-    [_slabBtn setTitleColor:[Theme ink] forState:UIControlStateNormal];
-    [_slabBtn setTitle:@"启动监控" forState:UIControlStateNormal];
+    _slabBtn.backgroundColor = [Theme ink];
+    [_slabBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [_slabBtn setTitle:@"启动监控抢票" forState:UIControlStateNormal];
     [self log:@"监控已停止"];
 }
 

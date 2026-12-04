@@ -11,6 +11,7 @@
     UILabel *_hint;
     UITextField *_thrField;
     UITextField *_ivField;
+    UITextField *_retryField;
     UISwitch *_autoSwitch;
     UIButton *_runBtn;
     UITextView *_log;
@@ -97,6 +98,8 @@
     UILabel *l3 = [self label:@"自动下单"];
     _thrField = [self field:@"1" width:56];
     _ivField = [self field:@"300" width:66];
+    UILabel *l4 = [self label:@"连抢次数"];
+    _retryField = [self field:@"3" width:48];
     _autoSwitch = [[UISwitch alloc] init];
     _autoSwitch.translatesAutoresizingMaskIntoConstraints = NO;
     _autoSwitch.onTintColor = [Theme ink];
@@ -109,7 +112,7 @@
     [_runBtn.heightAnchor constraintEqualToConstant:44].active = YES;
     [_runBtn addTarget:self action:@selector(toggle) forControlEvents:UIControlEventTouchUpInside];
 
-    for (UIView *v in @[l1, l2, l3, _thrField, _ivField, _autoSwitch, _runBtn]) [paramCard addSubview:v];
+    for (UIView *v in @[l1, l2, l3, l4, _thrField, _ivField, _retryField, _autoSwitch, _runBtn]) [paramCard addSubview:v];
 
     UILabel *rule = [[UILabel alloc] init];
     rule.translatesAutoresizingMaskIntoConstraints = NO;
@@ -139,6 +142,11 @@
         [l3.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:22],
         [_autoSwitch.centerYAnchor constraintEqualToAnchor:l3.centerYAnchor],
         [_autoSwitch.leadingAnchor constraintEqualToAnchor:l3.trailingAnchor constant:10],
+
+        [l4.leadingAnchor constraintEqualToAnchor:_autoSwitch.trailingAnchor constant:16],
+        [l4.centerYAnchor constraintEqualToAnchor:l3.centerYAnchor],
+        [_retryField.centerYAnchor constraintEqualToAnchor:l3.centerYAnchor],
+        [_retryField.leadingAnchor constraintEqualToAnchor:l4.trailingAnchor constant:8],
 
         [_runBtn.leadingAnchor constraintEqualToAnchor:paramCard.leadingAnchor constant:18],
         [_runBtn.trailingAnchor constraintEqualToAnchor:paramCard.trailingAnchor constant:-18],
@@ -273,13 +281,14 @@
     if (!_showId.length || !_sessionId.length) { [self log:@"缺少场次信息，回首页选演出"]; return; }
     _thr = MAX([_thrField.text integerValue], 1);
     _iv = MAX([_ivField.text integerValue], 150);
+    _retryN = MAX([_retryField.text integerValue], 1);
     [_lastStock removeAllObjects];
     [_lastTry removeAllObjects];
     _reflowHits = 0;
     _submitting = NO;
 
-    [self log:@"回流监控已启动 间隔 %ldms 阈值 %ld 观演人 %lu",
-         (long)_iv, (long)_thr, (unsigned long)_audienceIds.count];
+    [self log:@"回流监控已启动 间隔 %ldms 阈值 %ld 连抢 %ld 次 观演人 %lu",
+         (long)_iv, (long)_thr, (long)_retryN, (unsigned long)_audienceIds.count];
     _hint.text = [NSString stringWithFormat:@"运行中 %ldms", (long)_iv];
     [_runBtn setTitle:@"■ 停止回流监控" forState:UIControlStateNormal];
     _runBtn.backgroundColor = [Theme runningBlue];
@@ -329,34 +338,90 @@
 
                 if (!me->_autoSwitch.isOn) {
                     [me log:@"⚡ 回流命中（自动下单未开，仅提示）"];
+                    me->_submitting = NO;
                     continue;
                 }
 
                 me->_submitting = YES;
-                [me log:@"⚡ 立即提交 %@", p[@"seatPlanName"]];
-                [[API shared] createOrder:me->_showId session:me->_sessionId sku:pid
-                                    price:[p[@"originalPrice"] doubleValue]
-                                audiences:me->_audienceIds
-                               completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        me->_submitting = NO;
-                        NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
-                        NSString *cm = json[@"comments"] ?: @"";
-                        if (code == 200 && biz == 200) {
-                            NSArray *ords = json[@"data"][@"orders"];
-                            NSString *no = ([ords isKindOfClass:[NSArray class]] && ords.count)
-                                            ? (ords[0][@"orderNumber"] ?: @"") : @"";
-                            [me log:@"✅ 回流抢到 订单号 %@", no.length ? no : @"(见返回)"];
-                            [me log:@"请立刻去「我的-订单」付款"];
-                            [me beep];
-                            [me stop];
-                        } else {
-                            [me log:@"✗ 业务码 %ld %@", (long)biz, cm];
-                        }
-                    });
-                }];
+                [me trySubmit:p attempt:1];
                 return;   // 一轮只提交一笔
             }
+        });
+    }];
+}
+
+// 智能连抢：最多 N 次，间隔 2.0~2.8s 随机；3300 转排队、469 冷却
+- (void)trySubmit:(NSDictionary *)plan attempt:(NSInteger)n {
+    NSInteger pid = 0; (void)pid;
+    NSString *skuId = plan[@"seatPlanId"];
+    if (!skuId.length) { _submitting = NO; return; }
+
+    if (n > _retryN) {
+        [self log:@"本轮 %ld 次均未成功，等下一次回流", (long)_retryN];
+        _submitting = NO;
+        return;
+    }
+
+    [self log:@"⚡ 提交 %ld/%ld %@", (long)n, (long)_retryN, plan[@"seatPlanName"]];
+    __weak typeof(self) ws = self;
+    [[API shared] createOrder:_showId session:_sessionId sku:skuId
+                        price:[plan[@"originalPrice"] doubleValue]
+                    audiences:_audienceIds
+                   completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ReflowVC *me = ws; if (!me) return;
+            NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
+            NSString *cm = json[@"comments"] ?: @"";
+
+            // 成功
+            if (code == 200 && biz == 200) {
+                NSArray *ords = json[@"data"][@"orders"];
+                NSString *no = ([ords isKindOfClass:[NSArray class]] && ords.count)
+                                ? (ords[0][@"orderNumber"] ?: @"") : @"";
+                [me log:@"✅ 回流抢到 订单号 %@", no.length ? no : @"(见返回)"];
+                [me log:@"请立刻去「我的-订单」付款"];
+                [me beep];
+                me->_submitting = NO;
+                [me stop];
+                return;
+            }
+
+            // 3300 = 已进排队，绝不能再提交（否则重复占额度）
+            if (biz == 3300) {
+                [me log:@"⏳ 业务码 3300「%@」→ 已进排队，停止提交", cm];
+                [me log:@"请到「我的-订单」查看排队状态"];
+                me->_submitting = NO;
+                [me stop];
+                return;
+            }
+
+            // 469 / 429 = 频控，冷却 30s
+            if (code == 469 || code == 429) {
+                [me log:@"🚫 频控 %ld，冷却 30 秒", (long)code];
+                me->_submitting = NO;
+                [me stop];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    ReflowVC *m2 = ws; if (!m2) return;
+                    [m2 log:@"冷却结束，可重新启动回流监控"];
+                });
+                return;
+            }
+
+            // 其他失败 → 带抖动重试
+            if (n >= me->_retryN) {
+                [me log:@"✗ 第 %ld 次失败 %ld %@，本轮放弃", (long)n, (long)biz, cm];
+                me->_submitting = NO;
+                return;
+            }
+            double gap = 2.0 + arc4random_uniform(800) / 1000.0;   // 2.0~2.8s 抖动
+            [me log:@"✗ 第 %ld 次失败 %@（业务码 %ld），%.1fs 后重试",
+                 (long)n, cm, (long)biz, gap];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(gap * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                ReflowVC *m2 = ws; if (!m2) return;
+                [m2 trySubmit:plan attempt:n + 1];
+            });
         });
     }];
 }
