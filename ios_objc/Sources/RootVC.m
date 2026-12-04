@@ -276,7 +276,7 @@
     for (NSUInteger i = 0; i < rest.length; i++) {
         unichar c = [rest characterAtIndex:i];
         if (head && ([[NSCharacterSet decimalDigitCharacterSet] characterIsMember:c]
-                     || c == '-' || c == '—' || c == ' ')) continue;
+                     || c == '-' || c == 0x2014 || c == ' ')) continue;
         head = NO;
         [out appendFormat:@"%C", c];
     }
