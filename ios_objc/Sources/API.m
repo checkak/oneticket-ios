@@ -1,4 +1,5 @@
 #import "API.h"
+#import "WebBridge.h"
 
 NSString *const GW_HOST = @"https://crld.caiyicloud.com";
 NSString *const GW_MERCHANT = @"6942616f50ef5900011a1d2e";
@@ -151,21 +152,30 @@ static NSString *const kUA = @"Mozilla/5.0 (iPhone; CPU iPhone OS 16_2 like Mac 
     }];
 }
 
-- (void)audiences:(void (^)(NSArray *, NSError *))done {
+- (void)audiences:(void (^)(NSArray *, NSString *, NSError *))done {
+    // ① 先走原生 HTTP
     [self request:@"/cyy_gatewayapi/user/buyer/v3/user_audiences"
            method:@"GET" params:@{@"length": @"50", @"offset": @"0"} body:nil
        completion:^(id json, NSInteger code, NSString *raw, NSError *err) {
-        if (err) { done(nil, err); return; }
-        if (code != 200) {
-            NSString *head = raw.length ? [raw substringToIndex:MIN((NSUInteger)60, raw.length)] : @"";
-            NSError *e = [NSError errorWithDomain:@"API" code:code
-                                        userInfo:@{NSLocalizedDescriptionKey:
-                                                   [NSString stringWithFormat:@"HTTP %ld %@", (long)code, head]}];
-            done(nil, e);
-            return;
+        NSArray *arr = nil;
+        if ([json isKindOfClass:[NSDictionary class]]) {
+            id d = json[@"data"];
+            if ([d isKindOfClass:[NSArray class]]) arr = d;
         }
-        id d = [json isKindOfClass:[NSDictionary class]] ? json[@"data"] : nil;
-        done([d isKindOfClass:[NSArray class]] ? d : @[], nil);
+        if (arr.count > 0) { done(arr, @"http", nil); return; }
+
+        // ② 失败/空 → 回退到隐藏 WebView 的同源请求（自动带 WAF cookie）
+        [[WebBridge shared] get:@"/cyy_gatewayapi/user/buyer/v3/user_audiences"
+                         params:@{@"length": @"50", @"offset": @"0"}
+                     completion:^(id j2, NSString *raw2) {
+            NSArray *arr2 = nil;
+            if ([j2 isKindOfClass:[NSDictionary class]]) {
+                id d = j2[@"data"];
+                if ([d isKindOfClass:[NSArray class]]) arr2 = d;
+            }
+            NSString *head = raw2.length ? [raw2 substringToIndex:MIN((NSUInteger)120, raw2.length)] : @"(空)";
+            done(arr2 ?: @[], [NSString stringWithFormat:@"http代码%ld；webview:%@", (long)code, head], nil);
+        }];
     }];
 }
 

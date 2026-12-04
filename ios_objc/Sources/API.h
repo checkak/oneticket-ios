@@ -31,7 +31,7 @@ extern NSString *const GW_VER;
 - (void)sessions:(NSString *)showId completion:(void (^)(NSArray *items, NSError *err))done;
 - (void)seatPlans:(NSString *)showId session:(NSString *)sessionId
        completion:(void (^)(NSArray *items, NSError *err))done;
-- (void)audiences:(void (^)(NSArray *items, NSError *err))done;
+- (void)audiences:(void (^)(NSArray *items, NSString *diag, NSError *err))done;
 
 // 下单：audIds 为空则按游客单张下单；否则每个观演人一张票
 - (void)createOrder:(NSString *)showId session:(NSString *)sessionId sku:(NSString *)skuId

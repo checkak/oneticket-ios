@@ -1,0 +1,147 @@
+#import "WebBridge.h"
+#import "API.h"
+#import <WebKit/WebKit.h>
+
+@interface WebBridge () <WKScriptMessageHandler, WKNavigationDelegate>
+@property (nonatomic, strong) WKWebView *web;
+@property (nonatomic, strong) NSMutableDictionary *callbacks;
+@property (nonatomic, assign) NSInteger seq;
+@property (nonatomic, assign) BOOL loaded;
+@end
+
+@implementation WebBridge
+
++ (instancetype)shared {
+    static WebBridge *i = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ i = [[WebBridge alloc] init]; });
+    return i;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _callbacks = [NSMutableDictionary dictionary];
+        _seq = 1;
+        WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+        WKUserContentController *ucc = [[WKUserContentController alloc] init];
+        [ucc addScriptMessageHandler:self name:@"bridge"];
+        cfg.userContentController = ucc;
+        _web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 1, 1) configuration:cfg];
+        _web.alpha = 0.01;
+        _web.userInteractionEnabled = NO;
+        _web.navigationDelegate = self;
+    }
+    return self;
+}
+
+- (void)attachTo:(UIView *)host {
+    if (_web.superview != host) {
+        [host addSubview:_web];
+        _web.translatesAutoresizingMaskIntoConstraints = NO;
+        [NSLayoutConstraint activateConstraints:@[
+            [_web.widthAnchor constraintEqualToConstant:1],
+            [_web.heightAnchor constraintEqualToConstant:1],
+            [_web.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+            [_web.bottomAnchor constraintEqualToAnchor:host.bottomAnchor constant:-1],
+        ]];
+    }
+    if (!_loaded) [self loadHome];
+}
+
+- (void)loadHome {
+    [_web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:GW_HOST]]];
+}
+
+- (BOOL)ready { return _loaded; }
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    _loaded = YES;
+}
+
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    _loaded = NO;
+}
+
+#pragma mark - 请求
+- (NSString *)queryString:(NSDictionary *)params {
+    NSMutableDictionary *q = [@{@"currency": @"CNY", @"lang": @"zh", @"terminalSrc": @"WEIXIN_MINI",
+                                @"utcOffset": @"480", @"ver": GW_VER, @"src": @"weixin_mini",
+                                @"merchantId": GW_MERCHANT, @"appId": GW_APPID,
+                                @"cityId": GW_CITY, @"siteId": GW_SITE} mutableCopy];
+    if (params.count) [q addEntriesFromDictionary:params];
+    NSMutableArray *pairs = [NSMutableArray array];
+    for (NSString *k in q) {
+        [pairs addObject:[NSString stringWithFormat:@"%@=%@", k, q[k]]];
+    }
+    return [pairs componentsJoinedByString:@"&"];
+}
+
+- (void)run:(NSString *)jsJson completion:(void (^)(id, NSString *))done {
+    NSString *key = [NSString stringWithFormat:@"cb%ld", (long)(_seq++)];
+    NSInteger tag = _seq;
+    self.callbacks[key] = [done copy];
+    NSString *script = [jsJson stringByReplacingOccurrencesOfString:@"__CB__" withString:key];
+    __weak typeof(self) ws = self;
+    [_web evaluateJavaScript:script completionHandler:^(id result, NSError *error) {
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                void (^cb)(id, NSString *) = ws.callbacks[key];
+                if (cb) { cb(nil, [NSString stringWithFormat:@"JS错误 %@", error.localizedDescription]); }
+                [ws.callbacks removeObjectForKey:key];
+            });
+        }
+    }];
+    (void)tag;
+}
+
+- (void)get:(NSString *)path params:(NSDictionary *)params completion:(void (^)(id, NSString *))done {
+    NSString *qs = [self queryString:params];
+    NSString *url = [NSString stringWithFormat:@"%@%@?%@", GW_HOST, path, qs];
+    NSString *token = [API shared].token ?: @"";
+    NSString *js = [NSString stringWithFormat:
+        @"(function(){var u='%@';fetch(u,{credentials:'include',headers:{'access-token':'%@'}})"
+        @".then(function(r){return r.text();})"
+        @".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
+        @".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
+        url, token];
+    [self run:js completion:done];
+}
+
+- (void)post:(NSString *)path params:(NSDictionary *)params body:(NSDictionary *)body
+  completion:(void (^)(id, NSString *))done {
+    NSString *qs = [self queryString:params];
+    NSString *url = [NSString stringWithFormat:@"%@%@?%@", GW_HOST, path, qs];
+    NSString *token = [API shared].token ?: @"";
+    NSString *bodyJSON = @"{}";
+    if (body) {
+        NSData *d = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+        if (d) bodyJSON = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+    }
+    NSString *js = [NSString stringWithFormat:
+        @"(function(){var u='%@';var b='%@';"
+        "fetch(u,{method:'POST',credentials:'include',headers:{'access-token':'%@','content-type':'application/json'},body:b})"
+        ".then(function(r){return r.text();})"
+        ".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
+        ".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
+        url, [bodyJSON stringByReplacingOccurrencesOfString:@"'" withString:@"\\'"], token];
+    [self run:js completion:done];
+}
+
+#pragma mark - WKScriptMessageHandler
+- (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m {
+    NSDictionary *d = m.body;
+    if (![d isKindOfClass:[NSDictionary class]]) return;
+    NSString *k = d[@"k"];
+    NSString *t = d[@"t"];
+    if (![k isKindOfClass:[NSString class]] || ![t isKindOfClass:[NSString class]]) return;
+    void (^cb)(id, NSString *) = self.callbacks[k];
+    if (!cb) return;
+    [self.callbacks removeObjectForKey:k];
+    id json = nil;
+    if (t.length) json = [NSJSONSerialization JSONObjectWithData:[t dataUsingEncoding:NSUTF8StringEncoding]
+                                                         options:0 error:nil];
+    dispatch_async(dispatch_get_main_queue(), ^{ cb(json, t); });
+}
+
+@end
