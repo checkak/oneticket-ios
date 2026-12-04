@@ -23,6 +23,7 @@
     BOOL _submitting;
     NSInteger _thr;
     NSInteger _iv;
+    NSInteger _retryN;
     NSInteger _reflowHits;
 }
 @end
