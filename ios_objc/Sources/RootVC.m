@@ -942,7 +942,13 @@
                 me->_sessionSaleText = [NSString stringWithFormat:@"%@ 开抢", t];
                 [me log:@"开抢时间 %@", t];
             } else {
-                me->_sessionSaleText = @"已开售";
+                // 没有倒计时：看票档 saleStarted 决定文案
+                __block BOOL anyStarted = NO, anyStopped = NO;
+                for (NSDictionary *pp in me->_plans) {
+                    id st = pp[@"saleStarted"];
+                    if (st && [st boolValue]) anyStarted = YES; else anyStopped = YES;
+                }
+                me->_sessionSaleText = anyStarted ? @"已开售" : (anyStopped ? @"未开售" : @"已开售");
             }
             [me->_table reloadData];
         });
@@ -1311,6 +1317,10 @@
                 NSInteger cnt = [p[@"canBuyCount"] integerValue];
                 BOOL stop = [p[@"isStopSale"] boolValue];
                 NSString *pid = p[@"seatPlanId"];
+
+                // 未开售票档不下单（业务码 22035014）
+                id startedObj = p[@"saleStarted"];
+                if (startedObj && ![startedObj boolValue]) continue;
 
                 // ---- 回流检测：上一次 0 张，这次有货 → 退票回流，立即抢（无视阈值）----
                 NSInteger oldCnt = [me->_lastStock[pid] integerValue];

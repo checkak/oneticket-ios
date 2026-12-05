@@ -9,6 +9,7 @@
     BOOL _submitting;
     NSInteger _hits;
     NSTimeInterval _lastErrAt;
+    BOOL _baselineReady;
 }
 @end
 
@@ -83,6 +84,7 @@
     [_lastTry removeAllObjects];
     _submitting = NO;
     _hits = 0;
+    _baselineReady = NO;
 
     [self emit:[NSString stringWithFormat:@"回流监控已启动 间隔 %ldms 阈值 %ld 连抢 %ld 次 观演人 %lu",
                 (long)_intervalMs, (long)_threshold, (long)_retryN, (unsigned long)_audienceIds.count]
@@ -118,12 +120,27 @@
             }
             if (me->_submitting) return;
 
+            // 首次只建基线，不触发（避免把「本来就有票」误判为回流）
+            if (!me->_baselineReady) {
+                for (NSDictionary *p in items) {
+                    NSString *pid0 = p[@"seatPlanId"];
+                    if (pid0) me->_lastStock[pid0] = @([p[@"canBuyCount"] integerValue]);
+                }
+                me->_baselineReady = YES;
+                [me emit:@"回流监控已就绪，开始监测 0→N 变化" kind:1];
+                return;
+            }
+
             for (NSDictionary *p in items) {
                 NSString *pid = p[@"seatPlanId"];
                 NSInteger cnt = [p[@"canBuyCount"] integerValue];
                 BOOL stop = [p[@"isStopSale"] boolValue];
                 NSInteger old = [me->_lastStock[pid] integerValue];
                 me->_lastStock[pid] = @(cnt);
+
+                // 未开售的票档不下单（业务码 22035014 就是它）
+                id startedObj = p[@"saleStarted"];
+                if (startedObj && ![startedObj boolValue]) continue;
 
                 BOOL reflow = (!stop && old == 0 && cnt > 0 && cnt >= me->_threshold);
                 if (!reflow) continue;
@@ -151,6 +168,7 @@
 }
 
 - (void)trySubmit:(NSDictionary *)plan attempt:(NSInteger)n {
+    if (!_timer) { _submitting = NO; return; }   // 已停止，排队中的重试不再提交
     NSString *skuId = plan[@"seatPlanId"];
     if (!skuId.length) { _submitting = NO; return; }
 
@@ -180,6 +198,12 @@
                 [me beep];
                 me->_submitting = NO;
                 [me stop];
+                return;
+            }
+
+            if (biz == 22035014) {
+                [me emit:@"该演出还未开售，暂停下单（重试无意义），继续监测" kind:5];
+                me->_submitting = NO;
                 return;
             }
 
