@@ -293,6 +293,10 @@
         head = NO;
         [out appendFormat:@"%C", c];
     }
+    // 艺人段太长说明不是艺人名（是演出名），取前 10 字后加省略
+    if (out.length > 12) {
+        return [NSString stringWithFormat:@"%@…", [out substringToIndex:10]];
+    }
     return out;
 }
 
@@ -1186,6 +1190,10 @@
         [self log:@"请先选演出和场次，再开回流模式"];
         return;
     }
+    if (_pickedAud.count == 0) {
+        [self log:@"请先勾选观演人，再启动回流模式"];
+        return;
+    }
     [self logTaskSummary];
     NSDictionary *sum = [self taskSummary];
     // 引擎未运行时，把当前选择灌进去（运行时保持原参数不动）
@@ -1253,6 +1261,7 @@
 
 - (void)startMonitor {
     if (!_showId || !_sessionId) { [self log:@"请先选演出和场次再启动"]; return; }
+    if (_pickedAud.count == 0) { [self log:@"请先勾选观演人，再启动监控抢票"]; return; }
     _threshold = [_thrField.text integerValue] ?: 1;
     _intervalMs = MAX([_ivField.text integerValue], 300);
     [_timer invalidate];
