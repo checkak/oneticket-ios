@@ -1194,6 +1194,15 @@
         [self log:@"请先勾选观演人，再启动回流模式"];
         return;
     }
+    if (![self anyPlanOnSale]) {
+        [self log:@"该演出还未开售，跑回流没有意义"];
+        [self promptUnopenedForReflow:YES];
+        return;
+    }
+    [self doOpenReflow];
+}
+
+- (void)doOpenReflow {
     [self logTaskSummary];
     NSDictionary *sum = [self taskSummary];
     // 引擎未运行时，把当前选择灌进去（运行时保持原参数不动）
@@ -1259,9 +1268,115 @@
     else [self startMonitor];
 }
 
+// 当前场次是否已有票档开售
+- (BOOL)anyPlanOnSale {
+    if (_plans.count == 0) return YES;   // 没拉到票档时不拦
+    for (NSDictionary *p in _plans) {
+        id st = p[@"saleStarted"];
+        if (st && [st boolValue]) return YES;
+    }
+    return NO;
+}
+
+// 未开售时引导设定定时
+- (void)promptUnopenedForReflow:(BOOL)isReflow {
+    NSString *tip = isReflow
+        ? @"该演出还未开售，现在跑回流没有意义（下单会被拒）。建议设为开售前定时启动监控抢票。"
+        : @"该演出还未开售，现在启动会一直下单失败。建议设为开售前定时启动。";
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"该演出还未开售"
+        message:tip preferredStyle:UIAlertControllerStyleAlert];
+    [ac addAction:[UIAlertAction actionWithTitle:@"设定定时启动" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *a) { [self openScheduleWithSaleTime]; }]];
+    [ac addAction:[UIAlertAction actionWithTitle:(isReflow ? @"仍然回流" : @"仍然启动")
+                                          style:UIAlertActionStyleDestructive
+                                        handler:^(UIAlertAction *a) {
+        if (isReflow) [self doOpenReflow];
+        else [self doStartMonitor];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:ac animated:YES completion:nil];
+}
+
+// 尝试拿开售时间并预填到定时页
+- (void)openScheduleWithSaleTime {
+    __weak typeof(self) ws = self;
+    [[API shared] countdown:_showId completion:^(NSDictionary *times, NSError *err) {
+        NSDate *fire = nil;
+        NSString *t = times[ws->_sessionId];
+        if (t.length) fire = [ws dateFromShort:t];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RootVC *me = ws; if (!me) return;
+            ScheduleVC *vc = [[ScheduleVC alloc] init];
+            vc.initialDate = fire ?: [NSDate date];
+            vc.onPick = ^(NSDate *d) {
+                RootVC *m2 = ws; if (!m2) return;
+                m2->_fireDate = d;
+                [m2 log:@"定时已设定 %@（到点自动启动监控）", [m2 fmtTime:d]];
+                [m2 refreshSlab];
+                [m2->_clockTimer invalidate];
+                m2->_clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:m2
+                                                                 selector:@selector(clockTick)
+                                                                 userInfo:nil repeats:YES];
+                [m2 clockTick];
+            };
+            vc.onClear = ^{
+                RootVC *m2 = ws; if (!m2) return;
+                [m2->_clockTimer invalidate]; m2->_clockTimer = nil;
+                m2->_fireDate = nil;
+                [m2 log:@"定时已撤销"];
+                [m2 refreshSlab];
+            };
+            UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+            nav.modalPresentationStyle = UIModalPresentationPageSheet;
+            if (@available(iOS 15.0, *)) {
+                if (nav.sheetPresentationController) {
+                    nav.sheetPresentationController.detents =
+                        @[UISheetPresentationControllerDetent.mediumDetent,
+                          UISheetPresentationControllerDetent.largeDetent];
+                    nav.sheetPresentationController.prefersGrabberVisible = YES;
+                }
+            }
+            [me presentViewController:nav animated:YES completion:nil];
+        });
+    }];
+}
+
+// "MM-dd HH:mm" → NSDate（今天/明年）
+- (NSDate *)dateFromShort:(NSString *)s {
+    if (s.length < 11) return nil;
+    NSArray *parts = [s componentsSeparatedByString:@" "];
+    if (parts.count < 2) return nil;
+    NSArray *md = [parts[0] componentsSeparatedByString:@"-"];
+    NSArray *hm = [parts[1] componentsSeparatedByString:@":"];
+    if (md.count < 2 || hm.count < 2) return nil;
+    NSCalendar *cal = [NSCalendar currentCalendar];
+    NSDateComponents *c = [cal components:(NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay)
+                                  fromDate:[NSDate date]];
+    c.month = [md[0] integerValue];
+    c.day = [md[1] integerValue];
+    c.hour = [hm[0] integerValue];
+    c.minute = [hm[1] integerValue];
+    c.second = 0;
+    NSDate *d = [cal dateFromComponents:c];
+    if ([d timeIntervalSinceNow] < -86400) {          // 已过很久 → 明年
+        c.year += 1;
+        d = [cal dateFromComponents:c];
+    }
+    return d;
+}
+
 - (void)startMonitor {
     if (!_showId || !_sessionId) { [self log:@"请先选演出和场次再启动"]; return; }
     if (_pickedAud.count == 0) { [self log:@"请先勾选观演人，再启动监控抢票"]; return; }
+    if (![self anyPlanOnSale]) {
+        [self log:@"该演出还未开售，建议设为定时启动"];
+        [self promptUnopenedForReflow:NO];
+        return;
+    }
+    [self doStartMonitor];
+}
+
+- (void)doStartMonitor {
     _threshold = [_thrField.text integerValue] ?: 1;
     _intervalMs = MAX([_ivField.text integerValue], 300);
     [_timer invalidate];
