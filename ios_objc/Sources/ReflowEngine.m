@@ -107,7 +107,14 @@
     [[API shared] seatPlans:_showId session:_sessionId completion:^(NSArray *items, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
             ReflowEngine *me = ws; if (!me || !me->_timer) return;
-            if (err) { [me emit:[NSString stringWithFormat:@"轮询失败 %@", err.localizedDescription] kind:0]; return; }
+            if (err) {
+                NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+                if (now - me->_lastErrAt > 5.0) {
+                    me->_lastErrAt = now;
+                    [me emit:[NSString stringWithFormat:@"轮询失败 %@", err.localizedDescription] kind:5];
+                }
+                return;
+            }
             if (me->_submitting) return;
 
             for (NSDictionary *p in items) {
@@ -130,7 +137,7 @@
                 me->_lastTry[pid] = [NSDate date];
 
                 if (!me->_autoBuy) {
-                    [me emit:@"⚡ 回流命中（自动下单未开，仅提示）" kind:5];
+                    [me emit:@"未开自动下单，仅提醒不抢" kind:5];
                     continue;
                 }
 
@@ -147,7 +154,7 @@
     if (!skuId.length) { _submitting = NO; return; }
 
     if (n > _retryN) {
-        [self emit:[NSString stringWithFormat:@"本轮 %ld 次均未成功，等下一次回流", (long)_retryN] kind:0];
+        [self emit:[NSString stringWithFormat:@"本轮 %ld 次均未成功，等下一次回流", (long)_retryN] kind:5];
         _submitting = NO;
         return;
     }
@@ -191,12 +198,12 @@
             }
 
             if (n >= me->_retryN) {
-                [me emit:[NSString stringWithFormat:@"✗ 第 %ld 次失败 %ld %@，本轮放弃", (long)n, (long)biz, cm] kind:0];
+                [me emit:[NSString stringWithFormat:@"✗ 第 %ld 次失败 %ld %@，本轮放弃", (long)n, (long)biz, cm] kind:5];
                 me->_submitting = NO;
                 return;
             }
             double gap = 2.0 + arc4random_uniform(800) / 1000.0;
-            [me emit:[NSString stringWithFormat:@"✗ 第 %ld 次失败 %@，%.1fs 后重试", (long)n, cm, gap] kind:0];
+            [me emit:[NSString stringWithFormat:@"✗ 第 %ld 次失败 %@，%.1fs 后重试", (long)n, cm, gap] kind:5];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(gap * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
                 ReflowEngine *m2 = ws; if (!m2) return;

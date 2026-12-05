@@ -49,6 +49,7 @@
     NSMutableArray *_logs;
     NSMutableSet *_fired;
     NSMutableDictionary *_lastTry;   // seatPlanId -> 上次提交时间（冷却用）
+    NSTimeInterval _lastErrAt;       // 轮询错误日志节流
     UIImageView *_poster;
     NSString *_showPoster;
     NSString *_sessionSaleText;   // 票档右侧红字：开抢时间
@@ -114,7 +115,8 @@
     ]];
 
     NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-    [self log:@"今日票来 v%@  Token %@", appVer, [API shared].token.length ? @"已加载" : @"未加载"];
+    [self log:@"今日票来 V%@  Token %@", appVer,
+          [API shared].token.length ? @"有效，可以抢票" : @"失效，请重新登录"];
     [self refreshSlab];
 }
 
@@ -725,7 +727,7 @@
 
 - (void)copyLog {
     [UIPasteboard generalPasteboard].string = [_logs componentsJoinedByString:@"\n"];
-    [self log:@"日志已复制到剪贴板"];
+
 }
 
 #pragma mark - 页脚
@@ -1063,10 +1065,7 @@
     vc.onDiag = ^(NSString *reqJson) {
         NSData *d = [reqJson dataUsingEncoding:NSUTF8StringEncoding];
         NSArray *arr = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
-        [ws log:@"抓到 %lu 条 /cyy_ 请求：", (unsigned long)arr.count];
-        for (NSString *line in arr) {
-            if ([line isKindOfClass:[NSString class]]) [ws log:@"  %@", line];
-        }
+        [ws log:@"登录数据获取成功并记录"];
     };
     vc.onDone = ^(NSString *token, NSString *cookie) {
         [API shared].token = token ?: @"";
@@ -1170,7 +1169,7 @@
 
 - (void)openReflow {
     if (!_showId.length || !_sessionId.length) {
-        [self log:@"先选演出和场次，再开回流模式"];
+        [self log:@"请先选演出和场次，再开回流模式"];
         return;
     }
     [self logTaskSummary];
@@ -1213,7 +1212,7 @@
         }
     }
     [self presentViewController:nav animated:YES completion:nil];
-    [self log:@"打开回流模式（只抓 0→N 回流票）"];
+    [self log:@"已进入回流模式"];
 }
 
 - (void)clockTick {
@@ -1239,7 +1238,7 @@
 }
 
 - (void)startMonitor {
-    if (!_showId || !_sessionId) { [self log:@"先选演出和场次"]; return; }
+    if (!_showId || !_sessionId) { [self log:@"请先选演出和场次再启动"]; return; }
     _threshold = [_thrField.text integerValue] ?: 1;
     _intervalMs = MAX([_ivField.text integerValue], 300);
     [_timer invalidate];
@@ -1277,7 +1276,14 @@
     [[API shared] seatPlans:_showId session:_sessionId completion:^(NSArray *items, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
             RootVC *me = weakSelf; if (!me) return;
-            if (err) { [me log:@"轮询失败 %@", err.localizedDescription]; return; }
+            if (err) {
+                NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+                if (now - me->_lastErrAt > 5.0) {
+                    me->_lastErrAt = now;
+                    [me log:@"轮询失败 %@", err.localizedDescription];
+                }
+                return;
+            }
             me->_plans = items;
             [me->_table reloadData];
             if (items.count) {
@@ -1322,7 +1328,7 @@
                          p[@"seatPlanName"], (long)cnt, (long)me->_threshold];
                 }
                 if (!me->_autoSwitch.isOn) {
-                    [me log:@"（自动下单未开启，仅提示）"];
+                    [me log:@"未开自动下单，仅提醒不抢"];
                     continue;
                 }
 
@@ -1349,7 +1355,7 @@
                             [me stopMonitor];
                         } else {
                             [me log:@"✗ 业务码 %ld %@", (long)biz, cm];
-                            [me log:@"%@", head];   // 完整返回，便于定位缺字段
+                            [me log:@"%@", head];   // 失败时才打返回体
                         }
                     });
                 }];
@@ -1442,6 +1448,11 @@
 // 日志按操作类型着色（深色底上的淡彩，不用黑/暗色）
 // 0 常规 → 92% 白 ｜ 1 成功 → sage ｜ 2 警示 → sand ｜ 3 操作 → mist ｜ 4 错误 → lavender
 - (NSInteger)logKindOf:(NSString *)s {
+    // Token 状态：有效绿、失效红
+    if ([s containsString:@"Token 有效"]) return 1;
+    if ([s containsString:@"Token 失效"]) return 5;
+    if ([s containsString:@"登录数据获取成功并记录"]) return 5;
+
     // 启停状态最优先：启动绿、停止红
     if ([s containsString:@"监控已启动"] || [s containsString:@"回流监控已启动"]
         || [s containsString:@"冷却结束"]) return 1;
