@@ -182,9 +182,20 @@
         [stack.topAnchor constraintEqualToAnchor:scroll.topAnchor constant:8],
         [stack.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor constant:[Theme pageMargin]],
         [stack.trailingAnchor constraintEqualToAnchor:scroll.trailingAnchor constant:-[Theme pageMargin]],
-        [stack.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:-24],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:-16],
         [stack.widthAnchor constraintEqualToAnchor:scroll.widthAnchor constant:-2 * [Theme pageMargin]],
     ]];
+
+    // 底部作者署名（与主页一致）
+    UILabel *foot = [[UILabel alloc] init];
+    foot.text = @"Author：不愿透露姓名的程同学@2026";
+    foot.font = [UIFont systemFontOfSize:11];
+    foot.textColor = [Theme tertiary];
+    foot.textAlignment = NSTextAlignmentCenter;
+    foot.adjustsFontSizeToFitWidth = YES;
+    foot.minimumScaleFactor = 0.85;
+    [foot.heightAnchor constraintEqualToConstant:30].active = YES;
+    [stack addArrangedSubview:foot];
 
     // 绑定引擎刷新
     __weak typeof(self) ws = self;

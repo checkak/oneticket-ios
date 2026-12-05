@@ -1,5 +1,5 @@
 //
-//  PasteVC.m —— 粘贴账号数据（大输入框，便于选中删除整段）
+//  PasteVC.m —— 粘贴账号数据（半屏，输入框适度，双按钮统一样式，底部作者署名）
 //
 #import "PasteVC.h"
 #import "API.h"
@@ -29,40 +29,54 @@
     _hint.numberOfLines = 0;
     _hint.font = [Theme meta];
     _hint.textColor = [Theme secondary];
-    _hint.text = @"把抓包得到的 access-token / cURL 整段粘进来，或直接贴 token 本身";
+    _hint.text = @"把抓包得到的 access-token / cURL 整段粘进来，或直接贴 token";
     [self.view addSubview:_hint];
 
     _textView = [[UITextView alloc] init];
     _textView.translatesAutoresizingMaskIntoConstraints = NO;
-    _textView.font = [UIFont fontWithName:@"Menlo" size:12] ?: [UIFont systemFontOfSize:12];
+    _textView.font = [UIFont fontWithName:@"Menlo" size:11] ?: [UIFont systemFontOfSize:11];
     _textView.textColor = [Theme ink];
     _textView.backgroundColor = [Theme pebble];
     _textView.layer.cornerRadius = 16;
     _textView.layer.cornerCurve = kCACornerCurveContinuous;
     _textView.layer.borderWidth = 1;
     _textView.layer.borderColor = [Theme hairline].CGColor;
-    _textView.textContainerInset = UIEdgeInsetsMake(14, 12, 14, 12);
+    _textView.textContainerInset = UIEdgeInsetsMake(12, 10, 12, 10);
     _textView.delegate = self;
     _textView.text = [API shared].token.length ? [API shared].token : @"";
     [self.view addSubview:_textView];
 
+    // 两个按钮：等宽、等高、圆角一致、同为黑底白字
     UIButton *clearBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    clearBtn.translatesAutoresizingMaskIntoConstraints = NO;
     [clearBtn setTitle:@"清空输入框" forState:UIControlStateNormal];
-    [Theme styleCapsuleOutline:clearBtn];
-    clearBtn.layer.cornerRadius = 15;
-    [clearBtn.heightAnchor constraintEqualToConstant:30].active = YES;
+    [Theme styleCapsuleDark:clearBtn];
+    clearBtn.layer.cornerRadius = 20;
     [clearBtn addTarget:self action:@selector(clearText) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:clearBtn];
 
     UIButton *pasteBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    pasteBtn.translatesAutoresizingMaskIntoConstraints = NO;
     [pasteBtn setTitle:@"从剪贴板粘贴" forState:UIControlStateNormal];
     [Theme styleCapsuleDark:pasteBtn];
-    pasteBtn.layer.cornerRadius = 15;
-    [pasteBtn.heightAnchor constraintEqualToConstant:30].active = YES;
+    pasteBtn.layer.cornerRadius = 20;
     [pasteBtn addTarget:self action:@selector(pasteFromClipboard) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:pasteBtn];
+
+    UIStackView *btnRow = [[UIStackView alloc] initWithArrangedSubviews:@[clearBtn, pasteBtn]];
+    btnRow.translatesAutoresizingMaskIntoConstraints = NO;
+    btnRow.axis = UILayoutConstraintAxisHorizontal;
+    btnRow.spacing = 12;
+    btnRow.distribution = UIStackViewDistributionFillEqually;
+    [btnRow.heightAnchor constraintEqualToConstant:40].active = YES;
+    [self.view addSubview:btnRow];
+
+    // 底部作者署名（与主页一致）
+    UILabel *foot = [[UILabel alloc] init];
+    foot.translatesAutoresizingMaskIntoConstraints = NO;
+    foot.text = @"Author：不愿透露姓名的程同学@2026";
+    foot.font = [UIFont systemFontOfSize:11];
+    foot.textColor = [Theme tertiary];
+    foot.textAlignment = NSTextAlignmentCenter;
+    foot.adjustsFontSizeToFitWidth = YES;
+    foot.minimumScaleFactor = 0.85;
+    [self.view addSubview:foot];
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -70,19 +84,20 @@
         [_hint.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18],
         [_hint.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-18],
 
+        // 输入框高度：约半屏的三分之一（原来占满整屏）
         [_textView.topAnchor constraintEqualToAnchor:_hint.bottomAnchor constant:10],
         [_textView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
         [_textView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
+        [_textView.heightAnchor constraintEqualToConstant:170],
 
-        [clearBtn.topAnchor constraintEqualToAnchor:_textView.bottomAnchor constant:12],
-        [clearBtn.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18],
+        [btnRow.topAnchor constraintEqualToAnchor:_textView.bottomAnchor constant:14],
+        [btnRow.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [btnRow.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
 
-        [pasteBtn.centerYAnchor constraintEqualToAnchor:clearBtn.centerYAnchor],
-        [pasteBtn.leadingAnchor constraintEqualToAnchor:clearBtn.trailingAnchor constant:12],
-        [pasteBtn.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-16],
+        [foot.topAnchor constraintEqualToAnchor:btnRow.bottomAnchor constant:14],
+        [foot.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [foot.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
     ]];
-    // 输入框占满剩余高度（比原来的单行 alert 大得多）
-    [_textView.bottomAnchor constraintEqualToAnchor:clearBtn.topAnchor constant:-12].active = YES;
 }
 
 - (void)clearText {

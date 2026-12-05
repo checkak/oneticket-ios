@@ -115,8 +115,8 @@
     ]];
 
     NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-    [self log:@"今日票来 V%@  Token %@", appVer,
-          [API shared].token.length ? @"有效，可以抢票" : @"失效，请重新登录"];
+    [self log:@"今日票来当前版本 V%@，Author：不愿透露姓名的程同学@2026", appVer];
+    [self log:@"Token %@", [API shared].token.length ? @"有效，可以抢票" : @"失效，请重新登录"];
     [self refreshSlab];
 }
 
@@ -1088,6 +1088,14 @@
         [ws reloadAudiences];
     };
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    if (@available(iOS 15.0, *)) {
+        if (nav.sheetPresentationController) {
+            nav.sheetPresentationController.detents = @[UISheetPresentationControllerDetent.mediumDetent,
+                                                        UISheetPresentationControllerDetent.largeDetent];
+            nav.sheetPresentationController.prefersGrabberVisible = YES;
+        }
+    }
     [self presentViewController:nav animated:YES completion:nil];
 }
 
@@ -1461,6 +1469,7 @@
     // 关键状态（红）：下单结果 / 选中票档 / 观演人拉取结果 / Token 未加载
     if ([s containsString:@"下单成功"] || [s containsString:@"请立刻去"] || [s containsString:@"下单失败"]
         || [s containsString:@"选中"] || [s containsString:@"观演人 "] || [s containsString:@"Token 未加载"]
+        || [s containsString:@"未获取到观演人"]
         || [s containsString:@"开抢时间"]) return 5;
     if ([s containsString:@"失败"] || [s containsString:@"错误"] || [s containsString:@"0 位"]
         || [s containsString:@"业务码"] || [s containsString:@"被拦"] || [s containsString:@"invalid"]
