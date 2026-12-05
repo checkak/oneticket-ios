@@ -751,6 +751,15 @@
 }
 
 #pragma mark - 列表数据源
+- (void)tableView:(UITableView *)tv willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)ip {
+    // 票档列表最后一行不画分隔线
+    UIView *sep = [cell.contentView viewWithTag:1004];
+    if (sep) {
+        NSInteger total = (_tableMode == 0) ? _shows.count : _plans.count;
+        sep.hidden = (ip.row == total - 1);
+    }
+}
+
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
     return _tableMode == 0 ? _shows.count : _plans.count;
 }
@@ -776,6 +785,8 @@
         UILabel *sHide = [cell.contentView viewWithTag:1003];
         mHide.hidden = YES;
         sHide.hidden = YES;
+        UIView *sepHide = [cell.contentView viewWithTag:1004];
+        if (sepHide) sepHide.hidden = YES;
         cell.backgroundColor = [UIColor clearColor];
         cell.contentView.backgroundColor = [UIColor clearColor];
         UIView *hideBar = [cell.contentView viewWithTag:1001];
@@ -861,8 +872,7 @@
                                      [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0]}]];
         }
         [subAs appendAttributedString:[[NSAttributedString alloc]
-            initWithString:[NSString stringWithFormat:@"  %@ · ¥%@",
-                            d[@"seatPlanId"] ?: @"", d[@"originalPrice"] ?: @""]
+            initWithString:[NSString stringWithFormat:@"  · ¥%@", d[@"originalPrice"] ?: @""]
                 attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:11],
                              NSForegroundColorAttributeName: [Theme tertiary]}]];
         sub.attributedText = subAs;
@@ -901,16 +911,37 @@
                                                  forAxis:UILayoutConstraintAxisHorizontal];
             [cell.contentView addSubview:tag];
             [NSLayoutConstraint activateConstraints:@[
-                [tag.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-4],
-                [tag.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:8],
+                [tag.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-12],
+                [tag.heightAnchor constraintEqualToConstant:18],
+                [tag.centerYAnchor constraintEqualToAnchor:main.centerYAnchor],
             ]];
         }
         tag.hidden = NO;
-        tag.text = _sessionSaleText.length ? _sessionSaleText : @"";
-        // 暂未开售/预售中 → 灰字；已开售/有开抢时间 → 红字
-        tag.textColor = ([_sessionSaleText containsString:@"暂未开售"] || [_sessionSaleText containsString:@"预售中"])
-            ? [Theme secondary]
-            : [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0];
+        NSString *saleTxt = _sessionSaleText.length ? _sessionSaleText : @"";
+        tag.text = [NSString stringWithFormat:@" %@ ", saleTxt];
+
+        // 状态胶囊配色：每种状态一套背景+字色（Basalt 淡彩色系）
+        UIColor *tagBg, *tagFg;
+        if ([saleTxt containsString:@"暂未开售"]) {
+            tagBg = [Theme chip];                                              // 灰
+            tagFg = [UIColor colorWithWhite:0.42 alpha:1];
+        } else if ([saleTxt containsString:@"预售中"]) {
+            tagBg = [Theme badgeSand];                                         // 沙色
+            tagFg = [UIColor colorWithRed:0.47 green:0.35 blue:0.16 alpha:1.0];
+        } else if ([saleTxt containsString:@"开抢"]) {
+            tagBg = [UIColor colorWithRed:1.0 green:0.85 blue:0.83 alpha:1.0]; // 浅红
+            tagFg = [UIColor colorWithRed:0.70 green:0.15 blue:0.10 alpha:1.0];
+        } else {
+            tagBg = [Theme badgeSage];                                         // 已开售 → 鼠尾草绿
+            tagFg = [UIColor colorWithRed:0.13 green:0.29 blue:0.18 alpha:1.0];
+        }
+        tag.backgroundColor = tagBg;
+        tag.textColor = tagFg;
+        tag.font = [UIFont boldSystemFontOfSize:10];
+        tag.textAlignment = NSTextAlignmentCenter;
+        tag.layer.cornerRadius = 9;
+        tag.layer.cornerCurve = kCACornerCurveContinuous;
+        tag.layer.masksToBounds = YES;
 
         // ---- 约束：主标题/副标题右侧让位给状态标签 ----
         static NSString *kLayoutKey = @"layout";
@@ -929,6 +960,23 @@
         }
         main.hidden = NO;
         sub.hidden = NO;
+
+        // 行间分隔线（发丝线，左侧缩进 16）
+        UIView *sep = [cell.contentView viewWithTag:1004];
+        if (!sep) {
+            sep = [[UIView alloc] init];
+            sep.tag = 1004;
+            sep.translatesAutoresizingMaskIntoConstraints = NO;
+            sep.backgroundColor = [Theme hairline];
+            [cell.contentView addSubview:sep];
+            [NSLayoutConstraint activateConstraints:@[
+                [sep.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+                [sep.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor],
+                [sep.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor],
+                [sep.heightAnchor constraintEqualToConstant:1],
+            ]];
+        }
+        sep.hidden = NO;
     }
     return cell;
 }
