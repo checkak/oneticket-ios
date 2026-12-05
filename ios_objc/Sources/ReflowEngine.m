@@ -44,8 +44,19 @@
     if (_logs.count > 200) [_logs removeObjectAtIndex:0];
 
     id s = self.sink;
-    if (s && [s respondsToSelector:@selector(engineLog:kind:)]) {
-        [(id)s engineLog:line kind:kind];
+    SEL sel = NSSelectorFromString(@"engineLog:kind:");
+    if (s && [s respondsToSelector:sel]) {
+        NSMethodSignature *sig = [s methodSignatureForSelector:sel];
+        if (sig) {
+            NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+            [inv setTarget:s];
+            [inv setSelector:sel];
+            NSString *arg1 = line;
+            NSInteger arg2 = kind;
+            [inv setArgument:&arg1 atIndex:2];
+            [inv setArgument:&arg2 atIndex:3];
+            [inv invoke];
+        }
     }
     if (self.onUpdate) self.onUpdate();
 }
