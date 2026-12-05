@@ -517,6 +517,10 @@
     _table.separatorStyle = UITableViewCellSeparatorStyleNone;
     [card addSubview:_table];
 
+    // 场次下拉空间不足时可压缩，优先保证刷新按钮完整
+    [_sessionBtn setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
+                                                 forAxis:UILayoutConstraintAxisHorizontal];
+
     [NSLayoutConstraint activateConstraints:@[
         [_listHead.topAnchor constraintEqualToAnchor:card.topAnchor constant:16],
         [_listHead.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
@@ -526,7 +530,6 @@
 
         [_sessionBtn.centerYAnchor constraintEqualToAnchor:_listHead.centerYAnchor],
         [_sessionBtn.trailingAnchor constraintEqualToAnchor:_listCount.leadingAnchor constant:-30],
-        [_sessionBtn setContentCompressionResistancePriority:749 forAxis:UILayoutConstraintAxisHorizontal],
 
         [_refreshBtn.centerYAnchor constraintEqualToAnchor:_listHead.centerYAnchor],
         [_refreshBtn.trailingAnchor constraintEqualToAnchor:_listCount.leadingAnchor constant:-8],
