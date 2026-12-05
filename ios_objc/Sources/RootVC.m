@@ -60,6 +60,7 @@
     NSLayoutConstraint *_headLeadNarrow, *_headTrailNarrow, *_metaLeadNarrow, *_metaTrailNarrow;
     NSLayoutConstraint *_headLeadWide, *_headTrailWide, *_metaLeadWide, *_metaTrailWide;
     BOOL _submitting;                // 是否有提交在飞行中
+    double _sessionBeginMs;          // 当前场次演出开始时间（毫秒），用于校验开售时间
 }
 @end
 
