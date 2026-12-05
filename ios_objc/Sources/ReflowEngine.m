@@ -8,6 +8,7 @@
     NSMutableDictionary *_lastTry;
     BOOL _submitting;
     NSInteger _hits;
+    NSTimeInterval _lastErrAt;
 }
 @end
 

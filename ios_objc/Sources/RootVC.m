@@ -997,7 +997,7 @@
             if (err) { [self log:@"观演人错误 %@", err.localizedDescription]; return; }
             self->_audiences = items ?: @[];
             if (self->_audiences.count == 0) {
-                [self log:@"获取观演人失败，请重新登录或导入账号数据"];
+                [self log:@"未获取到观演人，请添加观演人后再来拉取数据"];
             } else {
                 [self log:@"观演人 %lu 位", (unsigned long)self->_audiences.count];
             }
