@@ -71,9 +71,7 @@
     _info.numberOfLines = 0;
     _info.font = [Theme body];
     _info.textColor = [Theme text];
-    _info.text = [NSString stringWithFormat:@"演出：%@\n场次：%@\n观演人：%lu 位 · 票档：%ld 档",
-                  _showName ?: @"-", _sessionName ?: @"-",
-                  (unsigned long)_audienceIds.count, (long)_planCount];
+    _info.hidden = YES;   // 信息统一由下方四行摘要承担
     [taskCard addSubview:_info];
 
     // 摘要行：城市 艺人 时间 观演人 票档 + 价格×N（红）
@@ -85,7 +83,7 @@
         [_info.topAnchor constraintEqualToAnchor:taskCard.topAnchor constant:18],
         [_info.leadingAnchor constraintEqualToAnchor:taskCard.leadingAnchor constant:18],
         [_info.trailingAnchor constraintEqualToAnchor:taskCard.trailingAnchor constant:-18],
-        [_summary.topAnchor constraintEqualToAnchor:_info.bottomAnchor constant:10],
+        [_summary.topAnchor constraintEqualToAnchor:taskCard.topAnchor constant:18],
         [_summary.leadingAnchor constraintEqualToAnchor:taskCard.leadingAnchor constant:18],
         [_summary.trailingAnchor constraintEqualToAnchor:taskCard.trailingAnchor constant:-18],
         [_summary.bottomAnchor constraintEqualToAnchor:taskCard.bottomAnchor constant:-18],
@@ -250,23 +248,35 @@
     return f;
 }
 
-// 摘要：黑色正文 + 红色「价格×N」
+// 摘要：四行信息，场次/观演人/票档用红色
 - (void)renderSummary {
-    NSString *head = _summaryHead ?: @"";
-    NSString *price = _summaryPrice ?: @"";
-    if (!head.length && !price.length) { _summary.text = @""; return; }
+    NSString *show = _showName ?: @"-";
+    NSString *sess = _sessionText ?: (_sessionName ?: @"-");
+    NSString *auds = _audienceText ?: @"-";
+    NSString *plan = _planText ?: @"-";
 
-    NSString *full = [NSString stringWithFormat:@"%@ %@", head, price];
-    NSMutableAttributedString *as = [[NSMutableAttributedString alloc]
-        initWithString:full attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightMedium],
-                                         NSForegroundColorAttributeName: [Theme ink]}];
-    NSRange r = [full rangeOfString:price options:NSBackwardsSearch];
-    if (r.location != NSNotFound) {
-        [as addAttributes:@{NSForegroundColorAttributeName:
-                                [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0],
-                            NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightBold]}
-                    range:r];
-    }
+    NSMutableAttributedString *as = [[NSMutableAttributedString alloc] init];
+
+    void (^add)(NSString *, NSString *, BOOL, CGFloat) = ^(NSString *k, NSString *v, BOOL hot, CGFloat size) {
+        UIColor *kc = [Theme secondary];
+        UIColor *vc = hot ? [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0] : [Theme ink];
+        UIFont *kf = [UIFont systemFontOfSize:size weight:UIFontWeightRegular];
+        UIFont *vf = [UIFont systemFontOfSize:size weight:hot ? UIFontWeightBold : UIFontWeightMedium];
+        [as appendAttributedString:[[NSAttributedString alloc] initWithString:k
+            attributes:@{NSFontAttributeName: kf, NSForegroundColorAttributeName: kc}]];
+        [as appendAttributedString:[[NSAttributedString alloc] initWithString:v
+            attributes:@{NSFontAttributeName: vf, NSForegroundColorAttributeName: vc}]];
+        [as appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"
+            attributes:@{NSFontAttributeName: kf}]];
+    };
+
+    add(@"演出：", show, NO, 14);
+    add(@"已选场次：", sess, YES, 14);
+    add(@"已选观演人：", auds, YES, 14);
+    add(@"已选票档：", plan, YES, 14);
+
+    // 去掉最后多余的换行
+    if (as.length) [as deleteCharactersInRange:NSMakeRange(as.length - 1, 1)];
     _summary.attributedText = as;
 }
 
@@ -286,15 +296,19 @@
     [_logs addObject:line];
     if (_logs.count > 150) [_logs removeObjectAtIndex:0];
 
-    BOOL hot = ([s containsString:@"回流"] || [s containsString:@"命中"] || [s containsString:@"下单"]);
+    BOOL green = ([s containsString:@"回流监控已启动"] || [s containsString:@"冷却结束"]);
+    BOOL stopRed = ([s containsString:@"回流监控已停止"]);
+    BOOL hot = green ? NO : (stopRed || [s containsString:@"回流票"] || [s containsString:@"命中"]
+                             || [s containsString:@"下单"] || [s containsString:@"抢到"]);
     NSMutableAttributedString *as =
         [[NSMutableAttributedString alloc] initWithAttributedString:
             (_log.attributedText ?: [[NSAttributedString alloc] initWithString:@""])];
     [as appendAttributedString:[[NSAttributedString alloc]
         initWithString:[line stringByAppendingString:@"\n"]
-            attributes:@{NSForegroundColorAttributeName: hot
-                            ? [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0]
-                            : [UIColor colorWithWhite:0.92 alpha:1],
+            attributes:@{NSForegroundColorAttributeName: green
+                            ? [Theme badgeSage]
+                            : (hot ? [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0]
+                                   : [UIColor colorWithWhite:0.92 alpha:1]),
                          NSFontAttributeName: hot
                             ? ([UIFont fontWithName:@"Menlo-Bold" size:11] ?: [UIFont boldSystemFontOfSize:11])
                             : [Theme mono]}]];

@@ -171,8 +171,8 @@
     UILabel *eyebrow = [[UILabel alloc] init];
     eyebrow.translatesAutoresizingMaskIntoConstraints = NO;
     eyebrow.text = @"当前任务";
-    eyebrow.font = [Theme meta];
-    eyebrow.textColor = [UIColor colorWithWhite:1 alpha:0.55];
+    eyebrow.font = [UIFont systemFontOfSize:15 weight:UIFontWeightHeavy];
+    eyebrow.textColor = [UIColor colorWithWhite:1 alpha:0.72];
     [_slab addSubview:eyebrow];
 
     // 海报（搜索结果里的演出封面）
@@ -227,8 +227,8 @@
     _metaTrailWide = [_slabMeta.trailingAnchor constraintEqualToAnchor:_slab.trailingAnchor constant:-18];
 
     [NSLayoutConstraint activateConstraints:@[
-        [eyebrow.topAnchor constraintEqualToAnchor:_slab.topAnchor constant:18],
-        [eyebrow.centerXAnchor constraintEqualToAnchor:_slab.centerXAnchor],
+        [eyebrow.topAnchor constraintEqualToAnchor:_slab.topAnchor constant:16],
+        [eyebrow.leadingAnchor constraintEqualToAnchor:_slab.leadingAnchor constant:18],
 
         [_poster.leadingAnchor constraintEqualToAnchor:_slab.leadingAnchor constant:18],
         [_poster.topAnchor constraintEqualToAnchor:eyebrow.bottomAnchor constant:12],
@@ -625,11 +625,11 @@
         [schedBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
         [schedBtn.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:30],
 
-        // 定时状态：按钮下方，左对齐
-        [schedLabel.topAnchor constraintEqualToAnchor:schedBtn.bottomAnchor constant:12],
-        [schedLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        // 定时状态：与「设定定时」同一行，右侧留 20pt 间距
+        [schedLabel.centerYAnchor constraintEqualToAnchor:schedBtn.centerYAnchor],
+        [schedLabel.leadingAnchor constraintEqualToAnchor:schedBtn.trailingAnchor constant:20],
         [schedLabel.trailingAnchor constraintLessThanOrEqualToAnchor:card.trailingAnchor constant:-18],
-        [schedLabel.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-18],
+        [schedBtn.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-20],
     ]];
 }
 
@@ -1142,6 +1142,19 @@
     vc.planCount = _plans.count;
     vc.summaryHead = sum[@"head"];
     vc.summaryPrice = sum[@"price"];
+    vc.sessionText = _sessionName ?: @"-";
+    vc.audienceText = [NSString stringWithFormat:@"%lu 位 🌟%@",
+                       (unsigned long)_pickedAud.count,
+                       [self pickedAudienceNames].length ? [self pickedAudienceNames] : @"未选"];
+    NSDictionary *sp = nil;
+    for (NSDictionary *pp in _plans) {
+        if (_selectedPlanId.length && [pp[@"seatPlanId"] isEqualToString:_selectedPlanId]) { sp = pp; break; }
+    }
+    if (!sp && _plans.count) sp = _plans.firstObject;
+    vc.planText = [NSString stringWithFormat:@"%@ %.0f ×%ld",
+                   sp[@"seatPlanName"] ?: @"-",
+                   [sp[@"originalPrice"] doubleValue],
+                   (long)MAX((NSInteger)_pickedAud.count, 1)];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
     if (@available(iOS 15.0, *)) {
@@ -1375,6 +1388,11 @@
 // 日志按操作类型着色（深色底上的淡彩，不用黑/暗色）
 // 0 常规 → 92% 白 ｜ 1 成功 → sage ｜ 2 警示 → sand ｜ 3 操作 → mist ｜ 4 错误 → lavender
 - (NSInteger)logKindOf:(NSString *)s {
+    // 启停状态最优先：启动绿、停止红
+    if ([s containsString:@"监控已启动"] || [s containsString:@"回流监控已启动"]
+        || [s containsString:@"冷却结束"]) return 1;
+    if ([s containsString:@"监控已停止"] || [s containsString:@"回流监控已停止"]) return 5;
+
     // 关键状态（红）：下单结果 / 选中票档 / 观演人拉取结果 / Token 未加载
     if ([s containsString:@"下单成功"] || [s containsString:@"请立刻去"] || [s containsString:@"下单失败"]
         || [s containsString:@"选中"] || [s containsString:@"观演人 "] || [s containsString:@"Token 未加载"]
