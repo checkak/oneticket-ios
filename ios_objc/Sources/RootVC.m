@@ -61,6 +61,7 @@
     NSLayoutConstraint *_headLeadWide, *_headTrailWide, *_metaLeadWide, *_metaTrailWide;
     BOOL _submitting;                // 是否有提交在飞行中
     double _sessionBeginMs;          // 当前场次演出开始时间（毫秒），用于校验开售时间
+    NSString *_sessionStatus;        // showDetailStatus：PENDING/PRE_SALE/其他
 }
 @end
 
@@ -868,6 +869,10 @@
         }
         tag.hidden = NO;
         tag.text = _sessionSaleText.length ? _sessionSaleText : @"";
+        // 暂未开售/预售中 → 灰字；已开售/有开抢时间 → 红字
+        tag.textColor = ([_sessionSaleText containsString:@"暂未开售"] || [_sessionSaleText containsString:@"预售中"])
+            ? [Theme secondary]
+            : [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0];
     }
     return cell;
 }
@@ -943,10 +948,16 @@
     [[API shared] countdown:_showId completion:^(NSDictionary *times, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
             RootVC *me = ws; if (!me || !me->_sessionId) return;
+            NSString *status = times[@"__status"] ?: @"";
+            me->_sessionStatus = status;
             NSString *t = times[me->_sessionId];
             if (t.length) {
                 me->_sessionSaleText = [NSString stringWithFormat:@"%@ 开抢", t];
                 [me log:@"开抢时间 %@", t];
+            } else if ([status isEqualToString:@"PENDING"]) {
+                me->_sessionSaleText = @"暂未开售";     // 与网页一致
+            } else if ([status containsString:@"PRE_SALE"]) {
+                me->_sessionSaleText = @"预售中";
             } else {
                 // 没有倒计时：看票档 saleStarted 决定文案
                 __block BOOL anyStarted = NO, anyStopped = NO;
@@ -1273,6 +1284,9 @@
 // 当前场次是否已有票档开售
 - (BOOL)anyPlanOnSale {
     if (_plans.count == 0) return YES;   // 没拉到票档时不拦
+    // 场次状态优先：暂未开售 / 预售中 一律视为未开售
+    if ([_sessionStatus isEqualToString:@"PENDING"]) return NO;
+    if ([_sessionStatus containsString:@"PRE_SALE"]) return NO;
     for (NSDictionary *p in _plans) {
         id st = p[@"saleStarted"];
         if (st && [st boolValue]) return YES;

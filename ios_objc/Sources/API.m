@@ -136,6 +136,9 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         if ([j isKindOfClass:[NSDictionary class]]) {
             NSDictionary *d = j[@"data"];
             if ([d isKindOfClass:[NSDictionary class]]) {
+                // 场次售卖状态：PENDING=暂未开售 / PRE_SALE=预售 / 其他=已开售
+                id st = d[@"showDetailStatus"];
+                if ([st isKindOfClass:[NSString class]] && [st length]) out[@"__status"] = st;
                 NSArray *cds = d[@"countdownSessionVOS"];
                 if ([cds isKindOfClass:[NSArray class]]) {
                     for (NSDictionary *c in cds) {
