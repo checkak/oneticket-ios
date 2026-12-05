@@ -772,6 +772,10 @@
         NSDictionary *d = _shows[ip.row];
         cell.textLabel.attributedText = nil;
         cell.textLabel.text = d[@"showName"];
+        UILabel *mHide = [cell.contentView viewWithTag:1002];
+        UILabel *sHide = [cell.contentView viewWithTag:1003];
+        mHide.hidden = YES;
+        sHide.hidden = YES;
         cell.backgroundColor = [UIColor clearColor];
         cell.contentView.backgroundColor = [UIColor clearColor];
         UIView *hideBar = [cell.contentView viewWithTag:1001];
@@ -805,29 +809,63 @@
             limitStr = [NSString stringWithFormat:@"限购 %ld 张", (long)limitN];
         }
 
+        // ---- 两行排版，避免长票档名与右侧状态挤压重叠 ----
+        // 第一行：票档名 + 时间段（超长自动省略）
+        UILabel *main = [cell.contentView viewWithTag:1002];
+        if (!main) {
+            main = [[UILabel alloc] init];
+            main.tag = 1002;
+            main.translatesAutoresizingMaskIntoConstraints = NO;
+            main.numberOfLines = 1;
+            main.lineBreakMode = NSLineBreakByTruncatingTail;
+            [cell.contentView addSubview:main];
+        }
+        // 第二行：限购/售罄 + 票档ID + 价格
+        UILabel *sub = [cell.contentView viewWithTag:1003];
+        if (!sub) {
+            sub = [[UILabel alloc] init];
+            sub.tag = 1003;
+            sub.translatesAutoresizingMaskIntoConstraints = NO;
+            sub.numberOfLines = 1;
+            sub.lineBreakMode = NSLineBreakByTruncatingMiddle;
+            sub.font = [UIFont systemFontOfSize:11];
+            sub.textColor = [Theme secondary];
+            [cell.contentView addSubview:sub];
+        }
+
+        // 主标题富文本：名字(黑粗) + 时间(灰)
         NSMutableAttributedString *as = [[NSMutableAttributedString alloc] init];
         [as appendAttributedString:[[NSAttributedString alloc]
             initWithString:nameStr attributes:@{NSFontAttributeName: [Theme itemTitle],
                                                 NSForegroundColorAttributeName: [Theme ink]}]];
         if (timeStr.length) {
             [as appendAttributedString:[[NSAttributedString alloc]
-                initWithString:[NSString stringWithFormat:@"  %@  ", timeStr]
+                initWithString:[NSString stringWithFormat:@"  %@", timeStr]
                     attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12],
                                  NSForegroundColorAttributeName: [Theme secondary]}]];
         }
-        [as appendAttributedString:[[NSAttributedString alloc]
-            initWithString:limitStr attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
-                                                 NSForegroundColorAttributeName: [Theme ink]}]];
+        main.attributedText = as;
+        cell.textLabel.text = @"";
+        cell.textLabel.attributedText = nil;
+        cell.detailTextLabel.text = @"";
+
+        // 副行：限购 + 售罄/仅剩（红） + ID + 价格
+        NSMutableAttributedString *subAs = [[NSMutableAttributedString alloc]
+            initWithString:limitStr attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightMedium],
+                                                 NSForegroundColorAttributeName: [Theme text]}];
         if (warnStr.length) {
-            [as appendAttributedString:[[NSAttributedString alloc]
+            [subAs appendAttributedString:[[NSAttributedString alloc]
                 initWithString:[NSString stringWithFormat:@" %@", warnStr]
-                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightBold],
+                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightBold],
                                  NSForegroundColorAttributeName:
                                      [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0]}]];
         }
-        cell.textLabel.attributedText = as;
-        cell.textLabel.numberOfLines = 1;
-        cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · ¥%@", d[@"seatPlanId"] ?: @"", d[@"originalPrice"] ?: @""];
+        [subAs appendAttributedString:[[NSAttributedString alloc]
+            initWithString:[NSString stringWithFormat:@"  %@ · ¥%@",
+                            d[@"seatPlanId"] ?: @"", d[@"originalPrice"] ?: @""]
+                attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:11],
+                             NSForegroundColorAttributeName: [Theme tertiary]}]];
+        sub.attributedText = subAs;
 
         // ---- 选中态：浅灰底 + 左侧黑竖条 ----
         BOOL sel = (_selectedPlanId.length && [d[@"seatPlanId"] isEqualToString:_selectedPlanId]);
@@ -873,6 +911,24 @@
         tag.textColor = ([_sessionSaleText containsString:@"暂未开售"] || [_sessionSaleText containsString:@"预售中"])
             ? [Theme secondary]
             : [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0];
+
+        // ---- 约束：主标题/副标题右侧让位给状态标签 ----
+        static NSString *kLayoutKey = @"layout";
+        if (![cell.restorationIdentifier isEqualToString:kLayoutKey]) {
+            cell.restorationIdentifier = kLayoutKey;
+            [NSLayoutConstraint activateConstraints:@[
+                // 主标题：左 16，右侧到状态标签左侧 -8
+                [main.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+                [main.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:9],
+                [main.trailingAnchor constraintLessThanOrEqualToAnchor:tag.leadingAnchor constant:-8],
+                // 副标题：左 16，右侧到 cell 右 -12
+                [sub.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+                [sub.topAnchor constraintEqualToAnchor:main.bottomAnchor constant:2],
+                [sub.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-12],
+            ]];
+        }
+        main.hidden = NO;
+        sub.hidden = NO;
     }
     return cell;
 }
