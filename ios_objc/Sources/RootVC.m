@@ -1300,12 +1300,15 @@
 // 尝试拿开售时间并预填到定时页
 - (void)openScheduleWithSaleTime {
     __weak typeof(self) ws = self;
+    __block NSString *sid = _sessionId;
     [[API shared] countdown:_showId completion:^(NSDictionary *times, NSError *err) {
+        RootVC *me = ws;
+        if (!me) return;
         NSDate *fire = nil;
-        NSString *t = times[ws->_sessionId];
-        if (t.length) fire = [ws dateFromShort:t];
+        NSString *t = times[sid];
+        if (t.length) fire = [me dateFromShort:t];
         dispatch_async(dispatch_get_main_queue(), ^{
-            RootVC *me = ws; if (!me) return;
+            RootVC *m0 = ws; if (!m0) return;
             ScheduleVC *vc = [[ScheduleVC alloc] init];
             vc.initialDate = fire ?: [NSDate date];
             vc.onPick = ^(NSDate *d) {
@@ -1336,7 +1339,7 @@
                     nav.sheetPresentationController.prefersGrabberVisible = YES;
                 }
             }
-            [me presentViewController:nav animated:YES completion:nil];
+            [m0 presentViewController:nav animated:YES completion:nil];
         });
     }];
 }
