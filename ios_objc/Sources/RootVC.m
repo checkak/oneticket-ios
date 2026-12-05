@@ -55,6 +55,7 @@
     NSString *_sessionSaleText;   // 票档右侧红字：开抢时间
     NSString *_sessionShortText;  // 票档行中间的演出时间
     UIButton *_sessionBtn;        // 场次下拉
+    UIButton *_refreshBtn;        // 刷新票档
     NSString *_selectedPlanId;    // 当前选中的票档
     NSMutableDictionary *_lastStock;   // seatPlanId -> 上次可购数（回流检测）
     NSLayoutConstraint *_headLeadNarrow, *_headTrailNarrow, *_metaLeadNarrow, *_metaTrailNarrow;
@@ -489,6 +490,19 @@
     [_sessionBtn addTarget:self action:@selector(pickSession) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:_sessionBtn];
 
+    _refreshBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    _refreshBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [_refreshBtn setTitle:@"刷新" forState:UIControlStateNormal];
+    _refreshBtn.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    [_refreshBtn setTitleColor:[Theme text] forState:UIControlStateNormal];
+    _refreshBtn.backgroundColor = [Theme chip];
+    _refreshBtn.layer.cornerRadius = 15;
+    _refreshBtn.layer.cornerCurve = kCACornerCurveContinuous;
+    _refreshBtn.contentEdgeInsets = UIEdgeInsetsMake(0, 10, 0, 10);
+    _refreshBtn.hidden = YES;
+    [_refreshBtn addTarget:self action:@selector(refreshPlans) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:_refreshBtn];
+
     UIView *rule = [[UIView alloc] init];
     rule.translatesAutoresizingMaskIntoConstraints = NO;
     rule.backgroundColor = [Theme hairline];
@@ -511,7 +525,12 @@
         [_listCount.widthAnchor constraintEqualToConstant:26],
 
         [_sessionBtn.centerYAnchor constraintEqualToAnchor:_listHead.centerYAnchor],
-        [_sessionBtn.trailingAnchor constraintEqualToAnchor:_listCount.leadingAnchor constant:-8],
+        [_sessionBtn.trailingAnchor constraintEqualToAnchor:_listCount.leadingAnchor constant:-30],
+        [_sessionBtn setContentCompressionResistancePriority:749 forAxis:UILayoutConstraintAxisHorizontal],
+
+        [_refreshBtn.centerYAnchor constraintEqualToAnchor:_listHead.centerYAnchor],
+        [_refreshBtn.trailingAnchor constraintEqualToAnchor:_listCount.leadingAnchor constant:-8],
+        [_refreshBtn.heightAnchor constraintEqualToConstant:30],
         [_sessionBtn.leadingAnchor constraintGreaterThanOrEqualToAnchor:_listHead.trailingAnchor constant:8],
         [_sessionBtn.heightAnchor constraintEqualToConstant:30],
 
@@ -787,6 +806,7 @@
         sHide.hidden = YES;
         UIView *sepHide = [cell.contentView viewWithTag:1004];
         if (sepHide) sepHide.hidden = YES;
+        self->_refreshBtn.hidden = YES;
         cell.backgroundColor = [UIColor clearColor];
         cell.contentView.backgroundColor = [UIColor clearColor];
         UIView *hideBar = [cell.contentView viewWithTag:1001];
@@ -1081,6 +1101,7 @@
             self->_plans = items; self->_tableMode = 1;
             self->_listHead.text = @"票档";
             self->_sessionBtn.hidden = (self->_sessionName.length == 0);
+            self->_refreshBtn.hidden = NO;
             self->_listCount.text = [NSString stringWithFormat:@"%lu", (unsigned long)items.count];
             [self->_table reloadData];
             [self log:@"票档 %lu 个", (unsigned long)items.count];
@@ -1102,6 +1123,54 @@
         return [NSString stringWithFormat:@"%@ %@", [datePart substringFromIndex:5], timePart];
     }
     return s;
+}
+
+// 手动刷新票档（不重置选中，只更新可购/限购/开售状态）
+- (void)refreshPlans {
+    if (!_showId.length || !_sessionId.length) {
+        [self log:@"请先选演出和场次"];
+        return;
+    }
+    [self log:@"刷新票档..."];
+    __weak typeof(self) ws = self;
+    [[API shared] seatPlans:_showId session:_sessionId completion:^(NSArray *items, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RootVC *me = ws; if (!me) return;
+            if (err) { [me log:@"刷新失败 %@", err.localizedDescription]; return; }
+            me->_plans = items;
+            me->_tableMode = 1;
+            me->_listHead.text = @"票档";
+            me->_listCount.text = [NSString stringWithFormat:@"%lu", (unsigned long)items.count];
+            me->_sessionBtn.hidden = (me->_sessionName.length == 0);
+            me->_refreshBtn.hidden = NO;
+            [me->_table reloadData];
+            [me log:@"票档已刷新（%lu 个）", (unsigned long)items.count];
+        });
+    }];
+    // 顺带刷新开售状态与倒计时
+    [[API shared] countdown:_showId completion:^(NSDictionary *times, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RootVC *me = ws; if (!me) return;
+            NSString *status = times[@"__status"] ?: @"";
+            me->_sessionStatus = status;
+            NSString *t = times[me->_sessionId];
+            if (t.length) {
+                me->_sessionSaleText = [NSString stringWithFormat:@"%@ 开抢", t];
+            } else if ([status isEqualToString:@"PENDING"]) {
+                me->_sessionSaleText = @"暂未开售";
+            } else if ([status containsString:@"PRE_SALE"]) {
+                me->_sessionSaleText = @"预售中";
+            } else {
+                BOOL anyStarted = NO;
+                for (NSDictionary *pp in me->_plans) {
+                    id st = pp[@"saleStarted"];
+                    if (st && [st boolValue]) { anyStarted = YES; break; }
+                }
+                me->_sessionSaleText = anyStarted ? @"已开售" : @"未开售";
+            }
+            [me->_table reloadData];
+        });
+    }];
 }
 
 - (void)pickSession {
