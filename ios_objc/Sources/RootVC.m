@@ -924,6 +924,7 @@
 - (void)useSession:(NSDictionary *)s {
     _sessionId = s[@"bizShowSessionId"];
     _sessionName = s[@"sessionName"];
+    _sessionBeginMs = [s[@"beginDateTime"] doubleValue];   // 演出开始时间（≠开售时间）
     _sessionSaleText = nil;
     _selectedPlanId = nil;                      // 换场次后清掉旧选中
     [_lastStock removeAllObjects];              // 换场次重置回流基线
@@ -1364,6 +1365,12 @@
     if ([d timeIntervalSinceNow] < -86400) {          // 已过很久 → 明年
         c.year += 1;
         d = [cal dateFromComponents:c];
+    }
+
+    // 二次校验：与演出开演时间太接近，说明拿到的其实是「演出时间」而不是「开售时间」
+    if (_sessionBeginMs > 0 && d) {
+        double diff = fabs([d timeIntervalSince1970] * 1000.0 - _sessionBeginMs);
+        if (diff < 2 * 3600 * 1000) return nil;       // 2 小时内 → 判为误用，丢弃
     }
     return d;
 }

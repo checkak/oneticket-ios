@@ -142,10 +142,11 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                         if (![c isKindOfClass:[NSDictionary class]]) continue;
                         NSString *sid = c[@"bizShowSessionId"] ?: c[@"sessionId"] ?: c[@"showSessionId"];
                         if (!sid.length) continue;
-                        // 时间字段名不确定，逐个兜底（毫秒时间戳）
+                        // 只认「开售」语义的字段；**绝不回退到 beginDateTime/startTime**
+                        // （那是演出开始时间，当成开售时间会导致定时定到演出当天）
                         id tv = c[@"saleTime"] ?: c[@"saleStartTime"] ?: c[@"onSaleTime"]
-                              ?: c[@"countdownTime"] ?: c[@"beginSaleTime"] ?: c[@"saleBeginTime"]
-                              ?: c[@"beginDateTime"] ?: c[@"startTime"];
+                              ?: c[@"saleBeginTime"] ?: c[@"beginSaleTime"]
+                              ?: c[@"saleTimeStamp"] ?: c[@"countdownTargetTime"];
                         double ms = 0;
                         if ([tv isKindOfClass:[NSNumber class]]) ms = [tv doubleValue];
                         else if ([tv isKindOfClass:[NSString class]]) ms = [tv doubleValue];
