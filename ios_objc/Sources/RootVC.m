@@ -766,10 +766,25 @@
         if (hideTag) hideTag.hidden = YES;
     } else {
         NSDictionary *d = _plans[ip.row];
-        // 三段：票档名 · 演出时间 · 可购 N
+        // 三段：票档名 · 演出时间 · 限购(含余票提示)
         NSString *nameStr = [NSString stringWithFormat:@"%@", d[@"seatPlanName"] ?: @""];
         NSString *timeStr = _sessionShortText.length ? _sessionShortText : @"";
-        NSString *buyStr = [NSString stringWithFormat:@"可购 %@", d[@"canBuyCount"] ?: @0];
+
+        NSInteger limitN = [d[@"limitation"] integerValue];
+        NSInteger canBuyN = [d[@"canBuyCount"] integerValue];
+        NSString *limitStr;
+        NSString *warnStr = nil;
+        if (limitN <= 0) {
+            limitStr = [NSString stringWithFormat:@"可购 %ld", (long)canBuyN];
+        } else if (canBuyN == 0) {
+            limitStr = [NSString stringWithFormat:@"限购 %ld 张", (long)limitN];
+            warnStr = @"· 售罄";
+        } else if (canBuyN < limitN) {
+            limitStr = [NSString stringWithFormat:@"限购 %ld 张", (long)limitN];
+            warnStr = [NSString stringWithFormat:@"· 仅剩 %ld", (long)canBuyN];
+        } else {
+            limitStr = [NSString stringWithFormat:@"限购 %ld 张", (long)limitN];
+        }
 
         NSMutableAttributedString *as = [[NSMutableAttributedString alloc] init];
         [as appendAttributedString:[[NSAttributedString alloc]
@@ -782,8 +797,15 @@
                                  NSForegroundColorAttributeName: [Theme secondary]}]];
         }
         [as appendAttributedString:[[NSAttributedString alloc]
-            initWithString:buyStr attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
-                                               NSForegroundColorAttributeName: [Theme ink]}]];
+            initWithString:limitStr attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
+                                                 NSForegroundColorAttributeName: [Theme ink]}]];
+        if (warnStr.length) {
+            [as appendAttributedString:[[NSAttributedString alloc]
+                initWithString:[NSString stringWithFormat:@" %@", warnStr]
+                    attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightBold],
+                                 NSForegroundColorAttributeName:
+                                     [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0]}]];
+        }
         cell.textLabel.attributedText = as;
         cell.textLabel.numberOfLines = 1;
         cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · ¥%@", d[@"seatPlanId"] ?: @"", d[@"originalPrice"] ?: @""];
@@ -1233,8 +1255,13 @@
             [me->_table reloadData];
             if (items.count) {
                 NSDictionary *first = items.firstObject;
-                me->_slabStock.text = [NSString stringWithFormat:@"可购 %@ 张 · %@",
-                                       first[@"canBuyCount"] ?: @0, first[@"seatPlanName"] ?: @""];
+                NSInteger lim = [first[@"limitation"] integerValue];
+                NSInteger cb = [first[@"canBuyCount"] integerValue];
+                me->_slabStock.text = lim > 0
+                    ? [NSString stringWithFormat:@"限购 %ld 张 · %@%@", (long)lim,
+                       first[@"seatPlanName"] ?: @"",
+                       (cb == 0 ? @" · 售罄" : (cb < lim ? [NSString stringWithFormat:@" · 余 %ld", (long)cb] : @""))]
+                    : [NSString stringWithFormat:@"可购 %ld 张 · %@", (long)cb, first[@"seatPlanName"] ?: @""];
             }
             // 同一时间只跑一笔提交，避免异步并发把额度打满
             if (me->_submitting) return;
