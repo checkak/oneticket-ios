@@ -7,6 +7,8 @@
 #import "LoginWebVC.h"
 #import "ScheduleVC.h"
 #import "ReflowVC.h"
+#import "PasteVC.h"
+#import "ReflowEngine.h"
 #import "WebBridge.h"
 #import "Theme.h"
 #import <AudioToolbox/AudioToolbox.h>
@@ -73,6 +75,7 @@
     _threshold = 1; _intervalMs = 1000; _tableMode = 0;
 
     [[WebBridge shared] attachTo:self.view];
+    [ReflowEngine shared].sink = self;   // 回流引擎日志汇入主页日志
 
     _scroll = [[UIScrollView alloc] init];
     _scroll.translatesAutoresizingMaskIntoConstraints = NO;
@@ -113,6 +116,14 @@
     NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
     [self log:@"今日票来 v%@  Token %@", appVer, [API shared].token.length ? @"已加载" : @"未加载"];
     [self refreshSlab];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    BOOL run = [ReflowEngine shared].running;
+    [_reflowBtn setTitle:(run ? @"回流运行中" : @"启动回流模式") forState:UIControlStateNormal];
+    _reflowBtn.backgroundColor = run ? [Theme runningBlue] : [Theme ink];
+    [_reflowBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -984,9 +995,7 @@
             if (err) { [self log:@"观演人错误 %@", err.localizedDescription]; return; }
             self->_audiences = items ?: @[];
             if (self->_audiences.count == 0) {
-                [self log:@"观演人 0 位：六条路径全部 Token invalid"];
-                [self log:@"→ H5 登录态不被私有接口接受，请「登录 → 粘贴 cURL」导入小程序 token"];
-                [self log:@"  （小程序 token 677 字符左右，H5 的是 584，长度不同就说明是两套）"];
+                [self log:@"获取观演人失败，请重新登录或导入账号数据"];
             } else {
                 [self log:@"观演人 %lu 位", (unsigned long)self->_audiences.count];
             }
@@ -1063,8 +1072,7 @@
         [API shared].token = token ?: @"";
         if (cookie.length) [API shared].cookie = cookie;
         [[API shared] saveAuth];
-        [ws log:@"网页登录成功 token %lu / cookie %lu",
-             (unsigned long)[API shared].token.length, (unsigned long)[API shared].cookie.length];
+        [ws log:@"登录成功，数据获取成功"];
         [[WebBridge shared] loadHome];
         [ws reloadAudiences];
     };
@@ -1073,6 +1081,18 @@
 }
 
 - (void)askPasteLogin {
+    PasteVC *vc = [[PasteVC alloc] init];
+    __weak typeof(self) ws = self;
+    vc.onImported = ^{
+        [ws log:@"导入账号数据成功"];
+        [[WebBridge shared] loadHome];
+        [ws reloadAudiences];
+    };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)askPasteLoginLegacy {
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"登录"
         message:@"粘贴 cURL 或 token" preferredStyle:UIAlertControllerStyleAlert];
     [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
@@ -1155,6 +1175,13 @@
     }
     [self logTaskSummary];
     NSDictionary *sum = [self taskSummary];
+    // 引擎未运行时，把当前选择灌进去（运行时保持原参数不动）
+    ReflowEngine *eng = [ReflowEngine shared];
+    if (!eng.running) {
+        eng.showId = _showId;
+        eng.sessionId = _sessionId;
+        eng.audienceIds = [_pickedAud allObjects] ?: @[];
+    }
     ReflowVC *vc = [[ReflowVC alloc] init];
     vc.showId = _showId;
     vc.sessionId = _sessionId;
@@ -1446,6 +1473,31 @@
         case 5: return [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0];  // #FF4A3B 下单结果
         default: return [UIColor colorWithWhite:0.92 alpha:1];
     }
+}
+
+// 回流引擎的日志汇入主页日志（kind: 0普通 1绿 5红）
+- (void)engineLog:(NSString *)line kind:(NSInteger)kind {
+    [_logs addObject:line];
+    if (_logs.count > 200) [_logs removeObjectAtIndex:0];
+
+    NSMutableAttributedString *as =
+        [[NSMutableAttributedString alloc] initWithAttributedString:
+            (_log.attributedText ?: [[NSAttributedString alloc] initWithString:@""])];
+
+    UIColor *c = [UIColor colorWithWhite:0.92 alpha:1];
+    UIFont *f = [Theme mono];
+    if (kind == 1) {
+        c = [Theme badgeSage];
+        f = [UIFont fontWithName:@"Menlo-Bold" size:11] ?: [UIFont boldSystemFontOfSize:11];
+    } else if (kind == 5) {
+        c = [UIColor colorWithRed:1.0 green:0.29 blue:0.23 alpha:1.0];
+        f = [UIFont fontWithName:@"Menlo-Bold" size:11] ?: [UIFont boldSystemFontOfSize:11];
+    }
+    [as appendAttributedString:[[NSAttributedString alloc]
+        initWithString:[line stringByAppendingString:@"\n"]
+            attributes:@{NSForegroundColorAttributeName: c, NSFontAttributeName: f}]];
+    _log.attributedText = as;
+    if (as.length) [_log scrollRangeToVisible:NSMakeRange(as.length - 1, 1)];
 }
 
 - (void)log:(NSString *)fmt, ... {
