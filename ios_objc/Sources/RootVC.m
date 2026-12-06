@@ -1711,13 +1711,16 @@
 
 - (void)doStartMonitor {
     _threshold = [_thrField.text integerValue] ?: 1;
+    _maxAttempt = MAX([_maxAttField.text integerValue], 1);
+    _attemptGap = MAX([_gapField.text integerValue], 200) / 1000.0;
     _planCursor = 0;
     [_planAttempt removeAllObjects];
     _baselineReady = NO;
     _intervalMs = MAX([_ivField.text integerValue], 300);
     [_timer invalidate];
-    [self log:@"监控已启动 间隔 %ldms 阈值 %ld 观演人 %lu",
-          (long)_intervalMs, (long)_threshold, (unsigned long)_pickedAud.count];
+    [self log:@"监控已启动 轮询 %ldms 阈值 %ld 每档 %ld 次 间隔 %.2fs±0.2 观演人 %lu",
+          (long)_intervalMs, (long)_threshold, (long)_maxAttempt, _attemptGap,
+          (unsigned long)_pickedAud.count];
     [self logTaskSummary];
     // 运行中：按钮切靛蓝底 + 白字，一眼可辨
     _slabBtn.backgroundColor = [Theme runningBlue];
