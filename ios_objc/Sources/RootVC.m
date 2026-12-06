@@ -63,6 +63,7 @@
     BOOL _submitting;                // 是否有提交在飞行中
     double _sessionBeginMs;          // 当前场次演出开始时间（毫秒），用于校验开售时间
     NSString *_sessionStatus;        // showDetailStatus：PENDING/PRE_SALE/其他
+    NSString *_accountName;          // 当前登录账号昵称
 }
 @end
 
