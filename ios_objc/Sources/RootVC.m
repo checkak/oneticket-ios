@@ -57,6 +57,11 @@
     UIButton *_refreshBtn;        // 刷新票档
     NSMutableArray<NSString *> *_selectedPlans;   // 已选票档（按点击顺序，最多 3 档）
     NSMutableDictionary *_planRetry;              // seatPlanId -> 已尝试次数
+    NSInteger _planCursor;                        // 本轮试到第几档
+    NSMutableDictionary *_planAttempt;            // pid -> 本轮已试次数
+    NSInteger _maxAttempt;                        // 每档尝试次数
+    double _attemptGap;                           // 尝试间隔基准（秒）
+    BOOL _baselineReady;                          // 首轮只建基线
     UILabel *_selCountLabel;                      // 卡头"已选 N 档"
     NSMutableDictionary *_lastStock;   // seatPlanId -> 上次可购数（回流检测）
     NSLayoutConstraint *_headLeadNarrow, *_headTrailNarrow, *_metaLeadNarrow, *_metaTrailNarrow;
@@ -79,6 +84,9 @@
     _lastStock = [NSMutableDictionary dictionary];
     _selectedPlans = [NSMutableArray array];
     _planRetry = [NSMutableDictionary dictionary];
+    _planAttempt = [NSMutableDictionary dictionary];
+    _maxAttempt = 2;          // 每档 2 次
+    _attemptGap = 0.6;        // 基准 0.6s，实际 ±200ms 抖动
     _threshold = 1; _intervalMs = 1000; _tableMode = 0;
 
     [[WebBridge shared] attachTo:self.view];
@@ -1685,6 +1693,9 @@
 
 - (void)doStartMonitor {
     _threshold = [_thrField.text integerValue] ?: 1;
+    _planCursor = 0;
+    [_planAttempt removeAllObjects];
+    _baselineReady = NO;
     _intervalMs = MAX([_ivField.text integerValue], 300);
     [_timer invalidate];
     [self log:@"监控已启动 间隔 %ldms 阈值 %ld 观演人 %lu",
@@ -1704,6 +1715,9 @@
     _slabBtn.backgroundColor = [Theme ink];
     [_slabBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     [_slabBtn setTitle:@"启动监控抢票" forState:UIControlStateNormal];
+    _baselineReady = NO;
+    _planCursor = 0;
+    [_planAttempt removeAllObjects];
     [self log:@"监控已停止"];
 }
 
@@ -1736,101 +1750,158 @@
                 NSInteger lim = [first[@"limitation"] integerValue];
                 NSInteger cb = [first[@"canBuyCount"] integerValue];
                 me->_slabStock.text = lim > 0
-                    ? [NSString stringWithFormat:@"限购 %ld 张 · %@@%@", (long)lim,
+                    ? [NSString stringWithFormat:@"限购 %ld 张 · %@%@", (long)lim,
                        first[@"seatPlanName"] ?: @"",
                        (cb == 0 ? @" · 售罄" : (cb < lim ? [NSString stringWithFormat:@" · 余 %ld", (long)cb] : @""))]
                     : [NSString stringWithFormat:@"可购 %ld 张 · %@", (long)cb, first[@"seatPlanName"] ?: @""];
             }
-            if (me->_submitting) return;
 
-            // 拍快照（回流检测用）
-            for (NSDictionary *p in items) {
-                NSString *pid = p[@"seatPlanId"];
-                if (pid) me->_lastStock[pid] = @([p[@"canBuyCount"] integerValue]);
-            }
-
-            // 未选票档 → 不做任何抢单动作
-            if (me->_selectedPlans.count == 0) return;
-
-            // 按点击顺序挑一个「还有尝试次数」且有货的档位
-            NSDictionary *target = nil;
-            NSString *targetPid = nil;
-            for (NSString *pid in me->_selectedPlans) {
-                if ([me->_planRetry[pid] integerValue] >= 3) continue;   // 该档已试 3 次
+            // 首轮只建基线，避免把「本来就有票」误判为回流
+            if (!me->_baselineReady) {
                 for (NSDictionary *p in items) {
-                    if (![p[@"seatPlanId"] isEqualToString:pid]) continue;
-                    NSInteger cnt = [p[@"canBuyCount"] integerValue];
-                    BOOL stop = [p[@"isStopSale"] boolValue];
-                    id startedObj = p[@"saleStarted"];
-                    if (startedObj && ![startedObj boolValue] && cnt == 0) continue;
-                    if (stop || cnt < me->_threshold) continue;
-                    target = p; targetPid = pid; break;
+                    NSString *pid = p[@"seatPlanId"];
+                    if (pid) me->_lastStock[pid] = @([p[@"canBuyCount"] integerValue]);
                 }
-                if (target) break;
-            }
-            if (!target) return;
-
-            NSInteger tried = [me->_planRetry[targetPid] integerValue];
-            NSInteger order = [me->_selectedPlans indexOfObject:targetPid] + 1;
-            me->_planRetry[targetPid] = @(tried + 1);
-
-            [me log:@"第 %ld 档 · %@ 可购 %@ 张（第 %ld/3 次尝试）",
-                 (long)order, target[@"seatPlanName"], target[@"canBuyCount"] ?: @0, (long)(tried + 1)];
-
-            if (!me->_autoSwitch.isOn) {
-                [me log:@"未开自动下单，仅提醒不抢"];
+                me->_baselineReady = YES;
+                [me log:@"监控已就绪，开始监测"];
                 return;
             }
 
-            me->_submitting = YES;
-            NSArray *auds = [me->_pickedAud allObjects] ?: @[];
-            [[API shared] createOrder:me->_showId session:me->_sessionId sku:targetPid
-                                price:[target[@"originalPrice"] doubleValue]
-                            audiences:auds
-                           completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    me->_submitting = NO;
-                    NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
-                    NSString *cm = json[@"comments"] ?: @"";
+            // 回流检测（建基线之后才有意义）
+            for (NSDictionary *p in items) {
+                NSString *pid = p[@"seatPlanId"];
+                NSInteger cnt = [p[@"canBuyCount"] integerValue];
+                NSInteger oldCnt = [me->_lastStock[pid] integerValue];
+                me->_lastStock[pid] = @(cnt);
+                if (![p[@"isStopSale"] boolValue] && oldCnt == 0 && cnt > 0) {
+                    [me log:@"🔥 回流票出现 %@ %ld 张（0 → %ld）", p[@"seatPlanName"], (long)cnt, (long)cnt];
+                    [me beep];
+                }
+            }
 
-                    if (code == 200 && biz == 200) {
-                        NSArray *ords = json[@"data"][@"orders"];
-                        NSString *no = ([ords isKindOfClass:[NSArray class]] && ords.count)
-                                        ? (ords[0][@"orderNumber"] ?: @"") : @"";
-                        [me log:@"✅ 下单成功 订单号 %@", no.length ? no : @"(见返回)"];
-                        [me log:@"请立刻去「我的-订单」付款"];
-                        [me beep];
-                        [me stopMonitor];
-                        return;
-                    }
-                    if (biz == 22035014) {
-                        [me log:@"该演出还未开售，暂停本轮"];
-                        return;
-                    }
-                    if (biz == 3300) {
-                        [me log:@"已进排队(3300)，停止提交"];
-                        [me stopMonitor];
-                        return;
-                    }
-                    if (code == 469 || code == 429) {
-                        [me log:@"频控 %ld，已停止监控", (long)code];
-                        [me stopMonitor];
-                        return;
-                    }
-                    // 售罄/库存不足 → 该档不再重试，直接下一档
-                    NSString *low = [cm lowercaseString];
-                    if ([cm containsString:@"售罄"] || [cm containsString:@"不足"]
-                        || [cm containsString:@"已售完"] || [low containsString:@"sold out"]) {
-                        me->_planRetry[targetPid] = @3;
-                        [me log:@"%@ 已售罄，换下一档", target[@"seatPlanName"]];
-                        return;
-                    }
-                    [me log:@"✗ %@（业务码 %ld），换下一档", cm.length ? cm : @"失败", (long)biz];
-                });
-            }];
+            if (me->_submitting) return;
+            [me tryNextPlan];
         });
     }];
 }
+
+// 按点击顺序尝试票档：售罄立刻换档，其他失败同档重试（带抖动间隔）
+- (void)tryNextPlan {
+    if (_selectedPlans.count == 0) return;
+    if (_submitting) return;
+
+    // 本轮扫完 → 立即开始新一轮
+    if (_planCursor >= (NSInteger)_selectedPlans.count) {
+        _planCursor = 0;
+        [_planAttempt removeAllObjects];
+        return;
+    }
+
+    NSString *pid = _selectedPlans[_planCursor];
+    NSInteger att = [_planAttempt[pid] integerValue];
+    if (att >= _maxAttempt) {
+        _planCursor++;
+        [self tryNextPlan];
+        return;
+    }
+
+    // 找该档当前数据
+    NSDictionary *p = nil;
+    for (NSDictionary *x in _plans) {
+        if ([x[@"seatPlanId"] isEqualToString:pid]) { p = x; break; }
+    }
+    if (!p) { _planCursor++; [self tryNextPlan]; return; }
+
+    NSInteger cnt = [p[@"canBuyCount"] integerValue];
+    BOOL stop = [p[@"isStopSale"] boolValue];
+    id started = p[@"saleStarted"];
+    BOOL notStarted = (started && ![started boolValue] && cnt == 0);
+    if (stop || cnt < _threshold || notStarted) {
+        _planCursor++;
+        [self tryNextPlan];
+        return;
+    }
+
+    NSInteger order = _planCursor + 1;
+    if (!_autoSwitch.isOn) {
+        [self log:@"第 %ld 档 · %@ 可购 %ld 张（未开自动下单，仅提醒）",
+              (long)order, p[@"seatPlanName"], (long)cnt];
+        _planCursor++;
+        [self tryNextPlan];
+        return;
+    }
+
+    _submitting = YES;
+    _planAttempt[pid] = @(att + 1);
+    [self log:@"第 %ld 档 · %@ 可购 %ld 张（第 %ld/%ld 次）",
+          (long)order, p[@"seatPlanName"], (long)cnt, (long)(att + 1), (long)_maxAttempt];
+
+    __weak typeof(self) ws = self;
+    NSArray *auds = [_pickedAud allObjects] ?: @[];
+    [[API shared] createOrder:_showId session:_sessionId sku:pid
+                        price:[p[@"originalPrice"] doubleValue]
+                    audiences:auds
+                   completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RootVC *me = ws; if (!me) return;
+            me->_submitting = NO;
+            NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
+            NSString *cm = json[@"comments"] ?: @"";
+
+            // 成功
+            if (code == 200 && biz == 200) {
+                NSArray *ords = json[@"data"][@"orders"];
+                NSString *no = ([ords isKindOfClass:[NSArray class]] && ords.count)
+                                ? (ords[0][@"orderNumber"] ?: @"") : @"";
+                [me log:@"✅ 下单成功 订单号 %@", no.length ? no : @"(见返回)"];
+                [me log:@"请立刻去「我的-订单」付款"];
+                [me beep];
+                [me stopMonitor];
+                return;
+            }
+
+            // 未开售 / 已排队 / 频控 → 立即停
+            if (biz == 22035014) {
+                [me log:@"该演出还未开售，暂停本轮"];
+                return;
+            }
+            if (biz == 3300) {
+                [me log:@"已进排队(3300)，停止提交"];
+                [me stopMonitor];
+                return;
+            }
+            if (code == 469 || code == 429) {
+                [me log:@"频控 %ld，已停止监控（请 30 秒后再启动）", (long)code];
+                [me stopMonitor];
+                return;
+            }
+
+            // 售罄 / 库存不足 → 这一档彻底没戏，0 延迟换下一档
+            NSString *low = [cm lowercaseString];
+            BOOL soldOut = ([cm containsString:@"售罄"] || [cm containsString:@"不足"]
+                            || [cm containsString:@"售完"] || [cm containsString:@"无票"]
+                            || [low containsString:@"sold out"]);
+            if (soldOut) {
+                [me log:@"%@ 已售罄，立即换下一档", p[@"seatPlanName"]];
+                me->_planAttempt[pid] = @(me->_maxAttempt);   // 标记本档用尽
+                me->_planCursor++;
+                [me tryNextPlan];
+                return;
+            }
+
+            // 其他失败 → 同档重试（0.6s ± 200ms 抖动）
+            double gap = me->_attemptGap + ((double)(arc4random_uniform(401)) - 200.0) / 1000.0;
+            [me log:@"✗ %@（业务码 %ld），%.2fs 后同档重试",
+                 cm.length ? cm : @"失败", (long)biz, gap];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(gap * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                RootVC *m2 = ws; if (!m2) return;
+                [m2 tryNextPlan];
+            });
+        });
+    }];
+}
+
 
 #pragma mark - 渲染
 - (void)refreshSlab {
