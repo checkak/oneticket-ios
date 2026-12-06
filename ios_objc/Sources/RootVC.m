@@ -1273,6 +1273,30 @@
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
+// 登录成功日志（带昵称，括号部分红色）；昵称拿不到时按 0.6s / 1.5s 重试
+- (void)logLoginSuccessWithRetry:(NSInteger)left {
+    __weak typeof(self) ws = self;
+    [[API shared] profile:^(NSString *nick, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RootVC *me = ws; if (!me) return;
+            if (nick.length) {
+                me->_accountName = nick;
+                [me logTail:@"登录成功，数据拉取成功（"
+                        red:[NSString stringWithFormat:@"用户：%@）", nick]];
+            } else if (left > 0) {
+                double delay = (left == 2) ? 0.6 : 1.5;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    RootVC *m2 = ws; if (!m2) return;
+                    [m2 logLoginSuccessWithRetry:left - 1];
+                });
+            } else {
+                [me logTail:@"登录成功，数据拉取成功（" red:@"用户：未知）"];
+            }
+        });
+    }];
+}
+
 - (void)openWebLogin {
     LoginWebVC *vc = [[LoginWebVC alloc] init];
     __weak typeof(self) ws = self;
@@ -1286,15 +1310,9 @@
         [API shared].token = token ?: @"";
         if (cookie.length) [API shared].cookie = cookie;
         [[API shared] saveAuth];
-        [[API shared] profile:^(NSString *nick, NSError *err) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                RootVC *me = ws; if (!me) return;
-                me->_accountName = nick.length ? nick : nil;
-                if (nick.length) [me log:@"登录成功，数据获取成功（%@）", nick];
-                else [me log:@"登录成功，数据获取成功"];
-            });
-        }];
+        // 先让 WebBridge 带上新登录态，再拉昵称（否则可能拿不到）
         [[WebBridge shared] loadHome];
+        [ws logLoginSuccessWithRetry:2];
         [ws reloadAudiences];
     };
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
@@ -1307,6 +1325,7 @@
     vc.onImported = ^{
         [ws log:@"导入账号数据成功"];
         [[WebBridge shared] loadHome];
+        [ws logLoginSuccessWithRetry:2];
         [ws reloadAudiences];
     };
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
