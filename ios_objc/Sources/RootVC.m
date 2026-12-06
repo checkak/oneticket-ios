@@ -55,7 +55,9 @@
     NSString *_sessionShortText;  // 票档行中间的演出时间
     UIButton *_sessionBtn;        // 场次下拉
     UIButton *_refreshBtn;        // 刷新票档
-    NSString *_selectedPlanId;    // 当前选中的票档
+    NSMutableArray<NSString *> *_selectedPlans;   // 已选票档（按点击顺序，最多 3 档）
+    NSMutableDictionary *_planRetry;              // seatPlanId -> 已尝试次数
+    UILabel *_selCountLabel;                      // 卡头"已选 N 档"
     NSMutableDictionary *_lastStock;   // seatPlanId -> 上次可购数（回流检测）
     NSLayoutConstraint *_headLeadNarrow, *_headTrailNarrow, *_metaLeadNarrow, *_metaTrailNarrow;
     NSLayoutConstraint *_headLeadWide, *_headTrailWide, *_metaLeadWide, *_metaTrailWide;
@@ -75,6 +77,8 @@
     _pickedAud = [NSMutableSet set]; _logs = [NSMutableArray array];
     _lastTry = [NSMutableDictionary dictionary];
     _lastStock = [NSMutableDictionary dictionary];
+    _selectedPlans = [NSMutableArray array];
+    _planRetry = [NSMutableDictionary dictionary];
     _threshold = 1; _intervalMs = 1000; _tableMode = 0;
 
     [[WebBridge shared] attachTo:self.view];
@@ -335,7 +339,8 @@
 
     NSDictionary *plan = nil;
     for (NSDictionary *p in _plans) {
-        if (_selectedPlanId.length && [p[@"seatPlanId"] isEqualToString:_selectedPlanId]) { plan = p; break; }
+        NSString *firstPid = _selectedPlans.firstObject;
+        if (firstPid.length && [p[@"seatPlanId"] isEqualToString:firstPid]) { plan = p; break; }
     }
     if (!plan && _plans.count) plan = _plans.firstObject;
 
@@ -503,6 +508,17 @@
     [_sessionBtn addTarget:self action:@selector(pickSession) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:_sessionBtn];
 
+    _selCountLabel = [[UILabel alloc] init];
+    _selCountLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    _selCountLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    _selCountLabel.textColor = [Theme secondary];
+    _selCountLabel.textAlignment = NSTextAlignmentRight;
+    _selCountLabel.text = @"点击选票档";
+    _selCountLabel.userInteractionEnabled = YES;
+    [_selCountLabel addGestureRecognizer:[[UITapGestureRecognizer alloc]
+        initWithTarget:self action:@selector(clearPlanSelection)]];
+    [card addSubview:_selCountLabel];
+
     _refreshBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     _refreshBtn.translatesAutoresizingMaskIntoConstraints = NO;
     [_refreshBtn setTitle:@"刷新" forState:UIControlStateNormal];
@@ -530,6 +546,11 @@
     _table.separatorStyle = UITableViewCellSeparatorStyleNone;
     [card addSubview:_table];
 
+    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc]
+        initWithTarget:self action:@selector(onLongPressPlans:)];
+    lp.minimumPressDuration = 0.45;
+    [_table addGestureRecognizer:lp];
+
     // 场次下拉空间不足时可压缩，优先保证刷新按钮完整
     [_sessionBtn setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
                                                  forAxis:UILayoutConstraintAxisHorizontal];
@@ -547,6 +568,11 @@
         [_refreshBtn.centerYAnchor constraintEqualToAnchor:_listHead.centerYAnchor],
         [_refreshBtn.trailingAnchor constraintEqualToAnchor:_listCount.leadingAnchor constant:-8],
         [_refreshBtn.heightAnchor constraintEqualToConstant:30],
+
+        [_selCountLabel.centerYAnchor constraintEqualToAnchor:_listHead.centerYAnchor],
+        [_selCountLabel.trailingAnchor constraintEqualToAnchor:_refreshBtn.leadingAnchor constant:-8],
+        [_selCountLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:_listHead.trailingAnchor constant:6],
+
         [_sessionBtn.leadingAnchor constraintGreaterThanOrEqualToAnchor:_listHead.trailingAnchor constant:8],
         [_sessionBtn.heightAnchor constraintEqualToConstant:30],
 
@@ -823,6 +849,7 @@
         UIView *sepHide = [cell.contentView viewWithTag:1004];
         if (sepHide) sepHide.hidden = YES;
         self->_refreshBtn.hidden = YES;
+        self->_selCountLabel.hidden = YES;
         cell.backgroundColor = [UIColor clearColor];
         cell.contentView.backgroundColor = [UIColor clearColor];
         UIView *hideBar = [cell.contentView viewWithTag:1001];
@@ -913,26 +940,35 @@
                              NSForegroundColorAttributeName: [Theme tertiary]}]];
         sub.attributedText = subAs;
 
-        // ---- 选中态：浅灰底 + 左侧黑竖条 ----
-        BOOL sel = (_selectedPlanId.length && [d[@"seatPlanId"] isEqualToString:_selectedPlanId]);
+        // ---- 选中态：浅灰底 + 左侧序号徽章（①②③ 表示抢票顺序）----
+        NSString *pidNow = d[@"seatPlanId"];
+        NSInteger order = [_selectedPlans indexOfObject:pidNow];
+        BOOL sel = (order != NSNotFound);
         cell.backgroundColor = sel ? [Theme chip] : [UIColor clearColor];
         cell.contentView.backgroundColor = sel ? [Theme chip] : [UIColor clearColor];
-        UIView *bar = [cell.contentView viewWithTag:1001];
-        if (!bar) {
-            bar = [[UIView alloc] init];
-            bar.tag = 1001;
-            bar.translatesAutoresizingMaskIntoConstraints = NO;
-            bar.backgroundColor = [Theme ink];
-            bar.layer.cornerRadius = 1.5;
-            [cell.contentView addSubview:bar];
+
+        UILabel *badge = [cell.contentView viewWithTag:1001];
+        if (!badge) {
+            badge = [[UILabel alloc] init];
+            badge.tag = 1001;
+            badge.translatesAutoresizingMaskIntoConstraints = NO;
+            badge.font = [UIFont boldSystemFontOfSize:11];
+            badge.textColor = [UIColor whiteColor];
+            badge.backgroundColor = [Theme ink];
+            badge.textAlignment = NSTextAlignmentCenter;
+            badge.layer.cornerRadius = 10;
+            badge.layer.cornerCurve = kCACornerCurveContinuous;
+            badge.layer.masksToBounds = YES;
+            [cell.contentView addSubview:badge];
             [NSLayoutConstraint activateConstraints:@[
-                [bar.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:2],
-                [bar.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
-                [bar.widthAnchor constraintEqualToConstant:3],
-                [bar.heightAnchor constraintEqualToConstant:34],
+                [badge.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:8],
+                [badge.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor],
+                [badge.widthAnchor constraintEqualToConstant:20],
+                [badge.heightAnchor constraintEqualToConstant:20],
             ]];
         }
-        bar.hidden = !sel;
+        badge.hidden = !sel;
+        badge.text = sel ? [NSString stringWithFormat:@"%ld", (long)(order + 1)] : @"";
 
         // 右侧红字：开抢时间（黑框位置）
         UILabel *tag = [cell.contentView viewWithTag:999];
@@ -985,11 +1021,11 @@
             cell.restorationIdentifier = kLayoutKey;
             [NSLayoutConstraint activateConstraints:@[
                 // 主标题：左 16，右侧到状态标签左侧 -8
-                [main.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+                [main.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:34],
                 [main.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:9],
                 [main.trailingAnchor constraintLessThanOrEqualToAnchor:tag.leadingAnchor constant:-8],
                 // 副标题：左 16，右侧到 cell 右 -12
-                [sub.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+                [sub.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:34],
                 [sub.topAnchor constraintEqualToAnchor:main.bottomAnchor constant:2],
                 [sub.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-12],
             ]];
@@ -1020,9 +1056,25 @@
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     if (_tableMode == 1) {
         NSDictionary *d = _plans[ip.row];
-        _selectedPlanId = d[@"seatPlanId"];
-        [self log:@"选中 %@ ¥%@", d[@"seatPlanName"], d[@"originalPrice"]];
-        [tv reloadData];      // 立刻刷出选中态
+        NSString *pid = d[@"seatPlanId"];
+        NSString *nm = d[@"seatPlanName"] ?: @"";
+        if (!pid.length) return;
+
+        if ([_selectedPlans containsObject:pid]) {
+            [_selectedPlans removeObject:pid];
+            [self log:@"取消 %@（剩 %lu 档）", nm, (unsigned long)_selectedPlans.count];
+        } else {
+            if (_selectedPlans.count >= 3) {
+                [self log:@"最多选 3 档，再选会抢到不一定想要的价位"];
+                return;
+            }
+            [_selectedPlans addObject:pid];          // 记录点击顺序
+            [self log:@"选中 %@（第 %lu 档）", nm, (unsigned long)_selectedPlans.count];
+        }
+        [_planRetry removeAllObjects];               // 选择变化后重置重试计数
+        [self refreshSelCountLabel];
+        [tv reloadData];
+        [self refreshSlab];
         return;
     }
     NSDictionary *d = _shows[ip.row];
@@ -1077,7 +1129,9 @@
     _sessionName = s[@"sessionName"];
     _sessionBeginMs = [s[@"beginDateTime"] doubleValue];   // 演出开始时间（≠开售时间）
     _sessionSaleText = nil;
-    _selectedPlanId = nil;                      // 换场次后清掉旧选中
+    [_selectedPlans removeAllObjects];          // 换场次后清空票档选择
+    [_planRetry removeAllObjects];
+    [self refreshSelCountLabel];
     [_lastStock removeAllObjects];              // 换场次重置回流基线
     _sessionShortText = [self shortTime:_sessionName];
     if (_sessionName.length) {
@@ -1107,6 +1161,7 @@
             self->_listHead.text = @"票档";
             self->_sessionBtn.hidden = (self->_sessionName.length == 0);
             self->_refreshBtn.hidden = NO;
+            [self refreshSelCountLabel];
             self->_listCount.text = [NSString stringWithFormat:@"%lu", (unsigned long)items.count];
             [self->_table reloadData];
             [self log:@"票档 %lu 个", (unsigned long)items.count];
@@ -1182,6 +1237,60 @@
         }
         _sessionSaleText = anyStarted ? @"已开售" : @"未开售";
     }
+}
+
+// 清空所有已选票档
+- (void)clearPlanSelection {
+    if (_selectedPlans.count == 0) return;
+    [_selectedPlans removeAllObjects];
+    [_planRetry removeAllObjects];
+    [self refreshSelCountLabel];
+    [_table reloadData];
+    [self refreshSlab];
+    [self log:@"已清空票档选择"];
+}
+
+// 卡头"已选 N 档"
+- (void)refreshSelCountLabel {
+    if (_selectedPlans.count == 0) {
+        _selCountLabel.text = @"点击选票档";
+        _selCountLabel.textColor = [Theme secondary];
+    } else {
+        _selCountLabel.text = [NSString stringWithFormat:@"已选 %lu 档 · 清空",
+                               (unsigned long)_selectedPlans.count];
+        _selCountLabel.textColor = [Theme ink];
+    }
+}
+
+// 长按票档：显示抢票顺序说明
+- (void)onLongPressPlans:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    if (_tableMode != 1) return;
+
+    NSString *order = @"还没有选票档";
+    if (_selectedPlans.count) {
+        NSMutableArray *parts = [NSMutableArray array];
+        for (NSUInteger i = 0; i < _selectedPlans.count; i++) {
+            NSString *pid = _selectedPlans[i];
+            NSString *nm = @"";
+            for (NSDictionary *p in _plans) {
+                if ([p[@"seatPlanId"] isEqualToString:pid]) { nm = p[@"seatPlanName"] ?: @""; break; }
+            }
+            [parts addObject:[NSString stringWithFormat:@"%lu %@", (unsigned long)(i + 1), nm]];
+        }
+        order = [parts componentsJoinedByString:@" → "];
+    }
+
+    NSString *msg = [NSString stringWithFormat:
+        @"%@\n\n抢票会按你的点击顺序依次尝试，每档 1 次快扫，也可只选单一票价抢票", order];
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"抢票顺序"
+        message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [ac addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    if (_selectedPlans.count) {
+        [ac addAction:[UIAlertAction actionWithTitle:@"清空选择" style:UIAlertActionStyleDestructive
+            handler:^(UIAlertAction *a) { [self clearPlanSelection]; }]];
+    }
+    [self presentViewController:ac animated:YES completion:nil];
 }
 
 - (void)pickSession {
@@ -1435,7 +1544,8 @@
                        [self pickedAudienceNames].length ? [self pickedAudienceNames] : @"未选"];
     NSDictionary *sp = nil;
     for (NSDictionary *pp in _plans) {
-        if (_selectedPlanId.length && [pp[@"seatPlanId"] isEqualToString:_selectedPlanId]) { sp = pp; break; }
+        NSString *fpid = _selectedPlans.firstObject;
+        if (fpid.length && [pp[@"seatPlanId"] isEqualToString:fpid]) { sp = pp; break; }
     }
     if (!sp && _plans.count) sp = _plans.firstObject;
     vc.planText = [NSString stringWithFormat:@"%@ %.0f ×%ld",
@@ -1626,80 +1736,98 @@
                 NSInteger lim = [first[@"limitation"] integerValue];
                 NSInteger cb = [first[@"canBuyCount"] integerValue];
                 me->_slabStock.text = lim > 0
-                    ? [NSString stringWithFormat:@"限购 %ld 张 · %@%@", (long)lim,
+                    ? [NSString stringWithFormat:@"限购 %ld 张 · %@@%@", (long)lim,
                        first[@"seatPlanName"] ?: @"",
                        (cb == 0 ? @" · 售罄" : (cb < lim ? [NSString stringWithFormat:@" · 余 %ld", (long)cb] : @""))]
                     : [NSString stringWithFormat:@"可购 %ld 张 · %@", (long)cb, first[@"seatPlanName"] ?: @""];
             }
-            // 同一时间只跑一笔提交，避免异步并发把额度打满
             if (me->_submitting) return;
 
+            // 拍快照（回流检测用）
             for (NSDictionary *p in items) {
-                NSInteger cnt = [p[@"canBuyCount"] integerValue];
-                BOOL stop = [p[@"isStopSale"] boolValue];
                 NSString *pid = p[@"seatPlanId"];
-
-                // 未开售且无可购数量才跳过（预售场次 saleStarted 可能为 false 但可买）
-                id startedObj = p[@"saleStarted"];
-                if (startedObj && ![startedObj boolValue] && cnt == 0) continue;
-
-                // ---- 回流检测：上一次 0 张，这次有货 → 退票回流，立即抢（无视阈值）----
-                NSInteger oldCnt = [me->_lastStock[pid] integerValue];
-                me->_lastStock[pid] = @(cnt);
-                BOOL reflow = (!stop && oldCnt == 0 && cnt > 0);
-                if (reflow) {
-                    [me log:@"🔥 回流票出现 %@ %ld 张（0 → %ld）", p[@"seatPlanName"], (long)cnt, (long)cnt];
-                    [me beep];
-                }
-
-                BOOL hitThreshold = (!stop && cnt >= me->_threshold);
-                if (!hitThreshold && !reflow) continue;
-
-                // 冷却：同一票档失败后隔 2 秒再试（不再"只试一次"）
-                NSDate *last = me->_lastTry[pid];
-                if (last && -[last timeIntervalSinceNow] < 2.0) continue;
-                me->_lastTry[pid] = [NSDate date];
-
-                if (reflow) {
-                    [me log:@"⚡ 回流命中 %@，立即提交", p[@"seatPlanName"]];
-                } else {
-                    [me log:@"%@ 可购 %ld 张（阈值 %ld），提交订单...",
-                         p[@"seatPlanName"], (long)cnt, (long)me->_threshold];
-                }
-                if (!me->_autoSwitch.isOn) {
-                    [me log:@"未开自动下单，仅提醒不抢"];
-                    continue;
-                }
-
-                me->_submitting = YES;
-                NSArray *auds = [me->_pickedAud allObjects] ?: @[];
-                [[API shared] createOrder:me->_showId session:me->_sessionId sku:pid
-                                    price:[p[@"originalPrice"] doubleValue]
-                                audiences:auds
-                               completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        me->_submitting = NO;
-                        NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
-                        NSString *cm = json[@"comments"] ?: @"";
-                        NSString *head = raw.length ? [raw substringToIndex:MIN((NSUInteger)260, raw.length)] : @"";
-                        if (code == 200 && biz == 200) {
-                            NSArray *ords = json[@"data"][@"orders"];
-                            NSString *ordNo = @"";
-                            if ([ords isKindOfClass:[NSArray class]] && ords.count) {
-                                ordNo = ords[0][@"orderNumber"] ?: @"";
-                            }
-                            [me log:@"✅ 下单成功 订单号 %@", ordNo.length ? ordNo : @"(见返回)"];
-                            [me beep];
-                            [me log:@"请立刻去「我的-订单」付款"];
-                            [me stopMonitor];
-                        } else {
-                            [me log:@"✗ 业务码 %ld %@", (long)biz, cm];
-                            [me log:@"%@", head];   // 失败时才打返回体
-                        }
-                    });
-                }];
-                return;   // 一轮只提交一笔，其余等下一轮
+                if (pid) me->_lastStock[pid] = @([p[@"canBuyCount"] integerValue]);
             }
+
+            // 未选票档 → 不做任何抢单动作
+            if (me->_selectedPlans.count == 0) return;
+
+            // 按点击顺序挑一个「还有尝试次数」且有货的档位
+            NSDictionary *target = nil;
+            NSString *targetPid = nil;
+            for (NSString *pid in me->_selectedPlans) {
+                if ([me->_planRetry[pid] integerValue] >= 3) continue;   // 该档已试 3 次
+                for (NSDictionary *p in items) {
+                    if (![p[@"seatPlanId"] isEqualToString:pid]) continue;
+                    NSInteger cnt = [p[@"canBuyCount"] integerValue];
+                    BOOL stop = [p[@"isStopSale"] boolValue];
+                    id startedObj = p[@"saleStarted"];
+                    if (startedObj && ![startedObj boolValue] && cnt == 0) continue;
+                    if (stop || cnt < me->_threshold) continue;
+                    target = p; targetPid = pid; break;
+                }
+                if (target) break;
+            }
+            if (!target) return;
+
+            NSInteger tried = [me->_planRetry[targetPid] integerValue];
+            NSInteger order = [me->_selectedPlans indexOfObject:targetPid] + 1;
+            me->_planRetry[targetPid] = @(tried + 1);
+
+            [me log:@"第 %ld 档 · %@ 可购 %@ 张（第 %ld/3 次尝试）",
+                 (long)order, target[@"seatPlanName"], target[@"canBuyCount"] ?: @0, (long)(tried + 1)];
+
+            if (!me->_autoSwitch.isOn) {
+                [me log:@"未开自动下单，仅提醒不抢"];
+                return;
+            }
+
+            me->_submitting = YES;
+            NSArray *auds = [me->_pickedAud allObjects] ?: @[];
+            [[API shared] createOrder:me->_showId session:me->_sessionId sku:targetPid
+                                price:[target[@"originalPrice"] doubleValue]
+                            audiences:auds
+                           completion:^(NSDictionary *json, NSInteger code, NSString *raw) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    me->_submitting = NO;
+                    NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
+                    NSString *cm = json[@"comments"] ?: @"";
+
+                    if (code == 200 && biz == 200) {
+                        NSArray *ords = json[@"data"][@"orders"];
+                        NSString *no = ([ords isKindOfClass:[NSArray class]] && ords.count)
+                                        ? (ords[0][@"orderNumber"] ?: @"") : @"";
+                        [me log:@"✅ 下单成功 订单号 %@", no.length ? no : @"(见返回)"];
+                        [me log:@"请立刻去「我的-订单」付款"];
+                        [me beep];
+                        [me stopMonitor];
+                        return;
+                    }
+                    if (biz == 22035014) {
+                        [me log:@"该演出还未开售，暂停本轮"];
+                        return;
+                    }
+                    if (biz == 3300) {
+                        [me log:@"已进排队(3300)，停止提交"];
+                        [me stopMonitor];
+                        return;
+                    }
+                    if (code == 469 || code == 429) {
+                        [me log:@"频控 %ld，已停止监控", (long)code];
+                        [me stopMonitor];
+                        return;
+                    }
+                    // 售罄/库存不足 → 该档不再重试，直接下一档
+                    NSString *low = [cm lowercaseString];
+                    if ([cm containsString:@"售罄"] || [cm containsString:@"不足"]
+                        || [cm containsString:@"已售完"] || [low containsString:@"sold out"]) {
+                        me->_planRetry[targetPid] = @3;
+                        [me log:@"%@ 已售罄，换下一档", target[@"seatPlanName"]];
+                        return;
+                    }
+                    [me log:@"✗ %@（业务码 %ld），换下一档", cm.length ? cm : @"失败", (long)biz];
+                });
+            }];
         });
     }];
 }
