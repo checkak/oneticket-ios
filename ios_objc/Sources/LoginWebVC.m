@@ -118,7 +118,6 @@
     // 先把 hook 到的请求清单取出来（用于定位真实私有接口）
     [_web evaluateJavaScript:@"JSON.stringify(window.__cyy_reqs||[])" completionHandler:^(id reqList, NSError *e1) {
         NSString *reqs = [reqList isKindOfClass:[NSString class]] ? reqList : @"[]";
-        if (ws.onDiag) ws.onDiag(reqs);
 
         WKHTTPCookieStore *cs = ws.web.configuration.websiteDataStore.httpCookieStore;
         [cs getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
@@ -147,6 +146,7 @@
                         [ws presentViewController:ac animated:YES completion:nil];
                         return;
                     }
+                    if (ws.onDiag) ws.onDiag(reqs);      // 只有真拿到 token 才算登录数据获取成功
                     if (ws.onDone) ws.onDone(tk, ckAll ?: @"");
                     [ws.presentingViewController dismissViewControllerAnimated:YES completion:nil];
                 });

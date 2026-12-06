@@ -1055,6 +1055,11 @@
 
 - (void)doSearch {
     [_kw resignFirstResponder];
+    if ([API shared].token.length == 0) {
+        [self log:@"请先登录后再搜索（未登录无法抢票）"];
+        [self askLogin];
+        return;
+    }
     NSString *kw = [_kw.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
     if (!kw.length) { [self log:@"请输入演出名或艺人名"]; return; }
     [self log:@"搜索「%@」...", kw];
