@@ -34,6 +34,8 @@
     UIStackView *_audRow;
     UITextField *_thrField;
     UITextField *_ivField;
+    UITextField *_maxAttField;      // 每档尝试次数
+    UITextField *_gapField;         // 尝试间隔(ms)
     UISwitch *_autoSwitch;
     UILabel *_schedLabel;
 
@@ -657,11 +659,15 @@
     [card addSubview:rule];
 
     UILabel *l1 = [self metaLabel:@"库存阈值"];
-    UILabel *l2 = [self metaLabel:@"间隔(ms)"];
+    UILabel *l2 = [self metaLabel:@"轮询间隔"];
     UILabel *l3 = [self metaLabel:@"自动下单"];
+    UILabel *l5 = [self metaLabel:@"每档次数"];
+    UILabel *l6 = [self metaLabel:@"尝试间隔"];
 
     _thrField = [self smallField:@"1" width:56];
-    _ivField = [self smallField:@"1000" width:78];
+    _ivField = [self smallField:@"1000" width:72];
+    _maxAttField = [self smallField:@"2" width:44];
+    _gapField = [self smallField:@"600" width:58];
     _autoSwitch = [[UISwitch alloc] init];
     _autoSwitch.translatesAutoresizingMaskIntoConstraints = NO;
     _autoSwitch.onTintColor = [Theme ink];
@@ -678,7 +684,8 @@
     schedLabel.textAlignment = NSTextAlignmentLeft;
     schedLabel.numberOfLines = 1;
 
-    for (UIView *v in @[l1, _thrField, l2, _ivField, l3, _autoSwitch, schedBtn, schedLabel]) {
+    for (UIView *v in @[l1, _thrField, l2, _ivField, l3, _autoSwitch,
+                        l5, _maxAttField, l6, _gapField, schedBtn, schedLabel]) {
         [card addSubview:v];
     }
     _schedLabel = schedLabel;
@@ -709,9 +716,20 @@
         [_ivField.centerYAnchor constraintEqualToAnchor:l1.centerYAnchor],
         [_ivField.leadingAnchor constraintEqualToAnchor:l2.trailingAnchor constant:8],
 
+        // 第三行：每档次数 / 尝试间隔
+        [l5.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [l5.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:18],
+        [_maxAttField.centerYAnchor constraintEqualToAnchor:l5.centerYAnchor],
+        [_maxAttField.leadingAnchor constraintEqualToAnchor:l5.trailingAnchor constant:8],
+
+        [l6.leadingAnchor constraintEqualToAnchor:_maxAttField.trailingAnchor constant:14],
+        [l6.centerYAnchor constraintEqualToAnchor:l5.centerYAnchor],
+        [_gapField.centerYAnchor constraintEqualToAnchor:l5.centerYAnchor],
+        [_gapField.leadingAnchor constraintEqualToAnchor:l6.trailingAnchor constant:8],
+
         // 设定定时（与上一行拉开 26pt）
         [schedBtn.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
-        [schedBtn.topAnchor constraintEqualToAnchor:l1.bottomAnchor constant:30],
+        [schedBtn.topAnchor constraintEqualToAnchor:l5.bottomAnchor constant:26],
 
         // 定时状态：与「设定定时」同一行，右侧留 20pt 间距
         [schedLabel.centerYAnchor constraintEqualToAnchor:schedBtn.centerYAnchor],
