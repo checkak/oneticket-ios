@@ -75,6 +75,23 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
 }
 
 #pragma mark - 全部走 WebBridge（浏览器环境，绕 WAF）
+// 当前登录账号昵称
+- (void)profile:(void (^)(NSString *, NSError *))done {
+    [[WebBridge shared] get:@"/cyy_gatewayapi/user/buyer/v3/profile" params:@{}
+                 completion:^(id j, NSString *raw) {
+        NSString *nick = nil;
+        if ([j isKindOfClass:[NSDictionary class]]) {
+            NSDictionary *d = j[@"data"];
+            if ([d isKindOfClass:[NSDictionary class]]) {
+                id v = d[@"nickname"] ?: d[@"nickName"] ?: d[@"userName"]
+                     ?: d[@"userNickname"] ?: d[@"name"] ?: d[@"mobile"];
+                if ([v isKindOfClass:[NSString class]] && [v length]) nick = v;
+            }
+        }
+        done(nick, nil);
+    }];
+}
+
 - (void)search:(NSString *)kw completion:(void (^)(NSArray *, NSError *))done {
     NSDictionary *p = @{@"keyword": kw ?: @"", @"length": @"20", @"offset": @"0",
                         @"pageType": @"SEARCH_PAGE", @"backendCategoryCode": @"ALL",

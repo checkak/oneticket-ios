@@ -40,7 +40,7 @@
 #pragma mark - 日志
 - (void)emit:(NSString *)text kind:(NSInteger)kind {
     NSDateFormatter *f = [[NSDateFormatter alloc] init];
-    f.dateFormat = @"HH:mm:ss";
+    f.dateFormat = @"HH:mm:ss.SSS";
     NSString *line = [NSString stringWithFormat:@"[%@] %@", [f stringFromDate:[NSDate date]], text];
     [_logs addObject:line];
     if (_logs.count > 200) [_logs removeObjectAtIndex:0];

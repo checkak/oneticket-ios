@@ -118,8 +118,23 @@
     ]];
 
     NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-    [self log:@"今日票来当前版本 V%@，Author：不愿透露姓名的程同学@2026", appVer];
-    [self log:@"Token %@", [API shared].token.length ? @"有效，可以抢票" : @"失效，请重新登录"];
+    [self log:@"今日票来🎫 当前版本 V%@", appVer];
+    [self log:@"Author：不愿透露姓名的程同学@2026"];
+
+    // Token 状态延后到拿到账号昵称后再打
+    if ([API shared].token.length) {
+        __weak typeof(self) ws0 = self;
+        [[API shared] profile:^(NSString *nick, NSError *err) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                RootVC *me = ws0; if (!me) return;
+                me->_accountName = nick.length ? nick : nil;
+                if (nick.length) [me log:@"Token 有效，可以抢票（%@）", nick];
+                else [me log:@"Token 有效，可以抢票"];
+            });
+        }];
+    } else {
+        [self log:@"Token 失效，请重新登录"];
+    }
     [self refreshSlab];
 }
 
@@ -353,7 +368,7 @@
 // 日志：前缀常规白，尾部红色加粗
 - (void)logTail:(NSString *)head red:(NSString *)red {
     NSDateFormatter *f = [[NSDateFormatter alloc] init];
-    f.dateFormat = @"HH:mm:ss";
+    f.dateFormat = @"HH:mm:ss.SSS";
     NSString *ts = [NSString stringWithFormat:@"[%@] ", [f stringFromDate:[NSDate date]]];
     NSString *line = [NSString stringWithFormat:@"%@%@%@", ts, head, red];
     [_logs addObject:line];
@@ -1270,7 +1285,14 @@
         [API shared].token = token ?: @"";
         if (cookie.length) [API shared].cookie = cookie;
         [[API shared] saveAuth];
-        [ws log:@"登录成功，数据获取成功"];
+        [[API shared] profile:^(NSString *nick, NSError *err) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                RootVC *me = ws; if (!me) return;
+                me->_accountName = nick.length ? nick : nil;
+                if (nick.length) [me log:@"登录成功，数据获取成功（%@）", nick];
+                else [me log:@"登录成功，数据获取成功"];
+            });
+        }];
         [[WebBridge shared] loadHome];
         [ws reloadAudiences];
     };
@@ -1448,7 +1470,7 @@
 
 - (NSString *)fmtTime:(NSDate *)d {
     NSDateFormatter *f = [[NSDateFormatter alloc] init];
-    f.dateFormat = @"HH:mm:ss";
+    f.dateFormat = @"HH:mm:ss.SSS";
     return [f stringFromDate:d];
 }
 
@@ -1860,7 +1882,7 @@
     NSString *s = [[NSString alloc] initWithFormat:fmt arguments:ap];
     va_end(ap);
     NSDateFormatter *f = [[NSDateFormatter alloc] init];
-    f.dateFormat = @"HH:mm:ss";
+    f.dateFormat = @"HH:mm:ss.SSS";
     NSString *line = [NSString stringWithFormat:@"[%@] %@", [f stringFromDate:[NSDate date]], s];
     [_logs addObject:line];
     if (_logs.count > 200) [_logs removeObjectAtIndex:0];

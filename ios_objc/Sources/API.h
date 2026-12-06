@@ -21,6 +21,8 @@ extern NSString *const GW_VER;
 - (void)saveAuth;
 - (BOOL)importCurl:(NSString *)text;
 
+- (void)profile:(void (^)(NSString *nickname, NSError *err))done;
+
 - (void)search:(NSString *)kw completion:(void (^)(NSArray *items, NSError *err))done;
 - (void)sessions:(NSString *)showId completion:(void (^)(NSArray *items, NSError *err))done;
 
