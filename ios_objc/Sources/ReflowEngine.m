@@ -63,11 +63,6 @@
     if (self.onUpdate) self.onUpdate();
 }
 
-- (void)clearLogs {
-    [_logs removeAllObjects];
-    if (self.onUpdate) self.onUpdate();
-}
-
 - (void)beep {
     AudioServicesPlaySystemSound(1007);
     AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);

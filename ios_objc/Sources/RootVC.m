@@ -47,7 +47,6 @@
     NSTimer *_timer, *_clockTimer;
     NSDate *_fireDate;
     NSMutableArray *_logs;
-    NSMutableSet *_fired;
     NSMutableDictionary *_lastTry;   // seatPlanId -> 上次提交时间（冷却用）
     NSTimeInterval _lastErrAt;       // 轮询错误日志节流
     UIImageView *_poster;
@@ -63,7 +62,6 @@
     BOOL _submitting;                // 是否有提交在飞行中
     double _sessionBeginMs;          // 当前场次演出开始时间（毫秒），用于校验开售时间
     NSString *_sessionStatus;        // showDetailStatus：PENDING/PRE_SALE/其他
-    NSString *_accountName;          // 当前登录账号昵称
 }
 @end
 
@@ -74,7 +72,7 @@
     self.title = @"壹票达";
     self.view.backgroundColor = [Theme paper];
     _shows = @[]; _sessions = @[]; _plans = @[]; _audiences = @[];
-    _pickedAud = [NSMutableSet set]; _logs = [NSMutableArray array]; _fired = [NSMutableSet set];
+    _pickedAud = [NSMutableSet set]; _logs = [NSMutableArray array];
     _lastTry = [NSMutableDictionary dictionary];
     _lastStock = [NSMutableDictionary dictionary];
     _threshold = 1; _intervalMs = 1000; _tableMode = 0;
@@ -128,7 +126,6 @@
         [[API shared] profile:^(NSString *nick, NSError *err) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 RootVC *me = ws0; if (!me) return;
-                me->_accountName = nick.length ? nick : nil;
                 if (nick.length) [me log:@"Token 有效，可以抢票（%@）", nick];
                 else [me log:@"Token 有效，可以抢票"];
             });
@@ -1096,25 +1093,9 @@
     [[API shared] countdown:_showId completion:^(NSDictionary *times, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
             RootVC *me = ws; if (!me || !me->_sessionId) return;
-            NSString *status = times[@"__status"] ?: @"";
-            me->_sessionStatus = status;
+            [me applySaleStatus:times];
             NSString *t = times[me->_sessionId];
-            if (t.length) {
-                me->_sessionSaleText = [NSString stringWithFormat:@"%@ 开抢", t];
-                [me log:@"开抢时间 %@", t];
-            } else if ([status isEqualToString:@"PENDING"]) {
-                me->_sessionSaleText = @"暂未开售";     // 与网页一致
-            } else if ([status containsString:@"PRE_SALE"]) {
-                me->_sessionSaleText = @"预售中";
-            } else {
-                // 没有倒计时：看票档 saleStarted 决定文案
-                __block BOOL anyStarted = NO, anyStopped = NO;
-                for (NSDictionary *pp in me->_plans) {
-                    id st = pp[@"saleStarted"];
-                    if (st && [st boolValue]) anyStarted = YES; else anyStopped = YES;
-                }
-                me->_sessionSaleText = anyStarted ? @"已开售" : (anyStopped ? @"未开售" : @"已开售");
-            }
+            if (t.length) [me log:@"开抢时间 %@", t];
             [me->_table reloadData];
         });
     }];
@@ -1175,26 +1156,32 @@
     [[API shared] countdown:_showId completion:^(NSDictionary *times, NSError *err) {
         dispatch_async(dispatch_get_main_queue(), ^{
             RootVC *me = ws; if (!me) return;
-            NSString *status = times[@"__status"] ?: @"";
-            me->_sessionStatus = status;
-            NSString *t = times[me->_sessionId];
-            if (t.length) {
-                me->_sessionSaleText = [NSString stringWithFormat:@"%@ 开抢", t];
-            } else if ([status isEqualToString:@"PENDING"]) {
-                me->_sessionSaleText = @"暂未开售";
-            } else if ([status containsString:@"PRE_SALE"]) {
-                me->_sessionSaleText = @"预售中";
-            } else {
-                BOOL anyStarted = NO;
-                for (NSDictionary *pp in me->_plans) {
-                    id st = pp[@"saleStarted"];
-                    if (st && [st boolValue]) { anyStarted = YES; break; }
-                }
-                me->_sessionSaleText = anyStarted ? @"已开售" : @"未开售";
-            }
+            [me applySaleStatus:times];
             [me->_table reloadData];
         });
     }];
+}
+
+// 统一解析场次售卖状态（useSession / refreshPlans 共用）
+- (void)applySaleStatus:(NSDictionary *)times {
+    NSString *status = times[@"__status"] ?: @"";
+    _sessionStatus = status;
+
+    NSString *t = times[_sessionId];
+    if (t.length) {
+        _sessionSaleText = [NSString stringWithFormat:@"%@ 开抢", t];
+    } else if ([status isEqualToString:@"PENDING"]) {
+        _sessionSaleText = @"暂未开售";          // 真没开卖
+    } else if ([status containsString:@"PRE_SALE"]) {
+        _sessionSaleText = @"预售中";            // 预售 = 可购
+    } else {
+        BOOL anyStarted = NO;
+        for (NSDictionary *pp in _plans) {
+            id st = pp[@"saleStarted"];
+            if (st && [st boolValue]) { anyStarted = YES; break; }
+        }
+        _sessionSaleText = anyStarted ? @"已开售" : @"未开售";
+    }
 }
 
 - (void)pickSession {
@@ -1285,7 +1272,6 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             RootVC *me = ws; if (!me) return;
             if (nick.length) {
-                me->_accountName = nick;
                 [me logTail:@"登录成功，数据拉取成功（"
                         red:[NSString stringWithFormat:@"用户：%@）", nick]];
             } else if (left > 0) {
@@ -1345,26 +1331,6 @@
     [self presentViewController:nav animated:YES completion:nil];
 }
 
-- (void)askPasteLoginLegacy {
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"登录"
-        message:@"粘贴 cURL 或 token" preferredStyle:UIAlertControllerStyleAlert];
-    [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"curl ... / access-token ...";
-        tf.text = [API shared].token.length ? [API shared].token : @"";
-    }];
-    [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault
-        handler:^(UIAlertAction *a) {
-        if ([[API shared] importCurl:ac.textFields.firstObject.text ?: @""]) {
-            [self log:@"登录成功 token %lu", (unsigned long)[API shared].token.length];
-            [[WebBridge shared] loadHome];
-        } else {
-            [self log:@"解析失败：没找到 access-token"];
-        }
-    }]];
-    [self presentViewController:ac animated:YES completion:nil];
-}
-
 - (void)exportToken {
     NSString *tk = [API shared].token ?: @"";
     NSString *ck = [API shared].cookie ?: @"";
@@ -1387,14 +1353,16 @@
     [self presentViewController:ac animated:YES completion:nil];
 }
 
-- (void)askSchedule {
+// 打开定时设置页（统一入口）
+- (void)presentScheduleWithInitial:(NSDate *)fire {
     ScheduleVC *vc = [[ScheduleVC alloc] init];
-    vc.initialDate = _fireDate ?: [NSDate date];
+    vc.initialDate = fire ?: [NSDate date];
     __weak typeof(self) ws = self;
-    vc.onPick = ^(NSDate *fire) {
+    vc.onPick = ^(NSDate *d) {
         RootVC *me = ws; if (!me) return;
-        me->_fireDate = fire;
-        [me log:@"定时已设定 %@", [me fmtTime:fire]];
+        me->_fireDate = d;
+        [me log:@"定时已设定 %@%@", [me fmtTime:d],
+             ([me anyPlanOnSale] ? @"" : @"（到点自动启动监控）")];
         [me refreshSlab];
         [me->_clockTimer invalidate];
         me->_clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:me
@@ -1419,6 +1387,10 @@
         }
     }
     [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)askSchedule {
+    [self presentScheduleWithInitial:(_fireDate ?: [NSDate date])];
 }
 
 - (void)openReflow {
@@ -1550,44 +1522,12 @@
     __weak typeof(self) ws = self;
     __block NSString *sid = _sessionId;
     [[API shared] countdown:_showId completion:^(NSDictionary *times, NSError *err) {
-        RootVC *me = ws;
-        if (!me) return;
-        NSDate *fire = nil;
-        NSString *t = times[sid];
-        if (t.length) fire = [me dateFromShort:t];
         dispatch_async(dispatch_get_main_queue(), ^{
-            RootVC *m0 = ws; if (!m0) return;
-            ScheduleVC *vc = [[ScheduleVC alloc] init];
-            vc.initialDate = fire ?: [NSDate date];
-            vc.onPick = ^(NSDate *d) {
-                RootVC *m2 = ws; if (!m2) return;
-                m2->_fireDate = d;
-                [m2 log:@"定时已设定 %@（到点自动启动监控）", [m2 fmtTime:d]];
-                [m2 refreshSlab];
-                [m2->_clockTimer invalidate];
-                m2->_clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:m2
-                                                                 selector:@selector(clockTick)
-                                                                 userInfo:nil repeats:YES];
-                [m2 clockTick];
-            };
-            vc.onClear = ^{
-                RootVC *m2 = ws; if (!m2) return;
-                [m2->_clockTimer invalidate]; m2->_clockTimer = nil;
-                m2->_fireDate = nil;
-                [m2 log:@"定时已撤销"];
-                [m2 refreshSlab];
-            };
-            UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-            nav.modalPresentationStyle = UIModalPresentationPageSheet;
-            if (@available(iOS 15.0, *)) {
-                if (nav.sheetPresentationController) {
-                    nav.sheetPresentationController.detents =
-                        @[UISheetPresentationControllerDetent.mediumDetent,
-                          UISheetPresentationControllerDetent.largeDetent];
-                    nav.sheetPresentationController.prefersGrabberVisible = YES;
-                }
-            }
-            [m0 presentViewController:nav animated:YES completion:nil];
+            RootVC *me = ws; if (!me) return;
+            NSDate *fire = nil;
+            NSString *t = times[sid];
+            if (t.length) fire = [me dateFromShort:t];
+            [me presentScheduleWithInitial:fire];
         });
     }];
 }
