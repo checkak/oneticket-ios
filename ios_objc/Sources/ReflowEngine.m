@@ -139,8 +139,10 @@
                 me->_lastStock[pid] = @(cnt);
 
                 // 未开售的票档不下单（业务码 22035014 就是它）
+                // 注意：预售场次的 saleStarted 可能为 false，但预售是可以下单的，
+                // 所以只在「整场 PENDING」时由界面拦住，这里只做最小保护：完全无货且未开售才跳过。
                 id startedObj = p[@"saleStarted"];
-                if (startedObj && ![startedObj boolValue]) continue;
+                if (startedObj && ![startedObj boolValue] && cnt == 0) continue;
 
                 BOOL reflow = (!stop && old == 0 && cnt > 0 && cnt >= me->_threshold);
                 if (!reflow) continue;

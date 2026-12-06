@@ -1431,7 +1431,7 @@
         return;
     }
     if (![self anyPlanOnSale]) {
-        [self log:@"该演出还未开售，跑回流没有意义"];
+        [self log:@"该演出暂未开售，跑回流没有意义"];
         [self promptUnopenedForReflow:YES];
         return;
     }
@@ -1507,12 +1507,21 @@
 // 当前场次是否已有票档开售
 - (BOOL)anyPlanOnSale {
     if (_plans.count == 0) return YES;   // 没拉到票档时不拦
-    // 场次状态优先：暂未开售 / 预售中 一律视为未开售
+
+    // 判断依据（按优先级）：
+    // 1) showDetailStatus == PENDING  → 暂未开售，真不能买
+    // 2) showDetailStatus == PRE_SALE → 预售中，**可以买**（票务已在售，只是票根后发）
+    // 3) 其他/空                      → 退回到票档 saleStarted
     if ([_sessionStatus isEqualToString:@"PENDING"]) return NO;
-    if ([_sessionStatus containsString:@"PRE_SALE"]) return NO;
+    if ([_sessionStatus containsString:@"PRE_SALE"]) return YES;   // 预售 = 可购
+
     for (NSDictionary *p in _plans) {
         id st = p[@"saleStarted"];
         if (st && [st boolValue]) return YES;
+    }
+    // 状态未知且所有票档都未开售时，再兜一次：有可购数量也算开售
+    for (NSDictionary *p in _plans) {
+        if ([p[@"canBuyCount"] integerValue] > 0) return YES;
     }
     return NO;
 }
@@ -1617,7 +1626,7 @@
     if (!_showId || !_sessionId) { [self log:@"请先选演出和场次再启动"]; return; }
     if (_pickedAud.count == 0) { [self log:@"请先勾选观演人，再启动监控抢票"]; return; }
     if (![self anyPlanOnSale]) {
-        [self log:@"该演出还未开售，建议设为定时启动"];
+        [self log:@"该演出暂未开售，建议先设定定时启动"];
         [self promptUnopenedForReflow:NO];
         return;
     }
@@ -1690,9 +1699,9 @@
                 BOOL stop = [p[@"isStopSale"] boolValue];
                 NSString *pid = p[@"seatPlanId"];
 
-                // 未开售票档不下单（业务码 22035014）
+                // 未开售且无可购数量才跳过（预售场次 saleStarted 可能为 false 但可买）
                 id startedObj = p[@"saleStarted"];
-                if (startedObj && ![startedObj boolValue]) continue;
+                if (startedObj && ![startedObj boolValue] && cnt == 0) continue;
 
                 // ---- 回流检测：上一次 0 张，这次有货 → 退票回流，立即抢（无视阈值）----
                 NSInteger oldCnt = [me->_lastStock[pid] integerValue];
