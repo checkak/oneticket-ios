@@ -70,7 +70,8 @@
     NSLayoutConstraint *_headLeadWide, *_headTrailWide, *_metaLeadWide, *_metaTrailWide;
     BOOL _submitting;                // 是否有提交在飞行中
     double _sessionBeginMs;          // 当前场次演出开始时间（毫秒），用于校验开售时间
-    NSString *_sessionStatus;        // showDetailStatus：PENDING/PRE_SALE/其他
+    NSString *_sessionStatus;        // showDetailStatus：PENDING/PRE_SALE/LACK_OF_TICKET
+    double _saleTimeMs;              // 下一次开售时间戳（毫秒），0 表示无
 }
 @end
 
@@ -1020,13 +1021,13 @@
 
         // 状态胶囊配色：每种状态一套背景+字色（Basalt 淡彩色系）
         UIColor *tagBg, *tagFg;
-        if ([saleTxt containsString:@"暂未开售"]) {
+        if ([saleTxt containsString:@"暂未开售"] || [saleTxt containsString:@"缺票"]) {
             tagBg = [Theme chip];                                              // 灰
             tagFg = [UIColor colorWithWhite:0.42 alpha:1];
         } else if ([saleTxt containsString:@"预售中"]) {
             tagBg = [Theme badgeSand];                                         // 沙色
             tagFg = [UIColor colorWithRed:0.47 green:0.35 blue:0.16 alpha:1.0];
-        } else if ([saleTxt containsString:@"开抢"]) {
+        } else if ([saleTxt containsString:@"开售"] || [saleTxt containsString:@"开抢"]) {
             tagBg = [UIColor colorWithRed:1.0 green:0.85 blue:0.83 alpha:1.0]; // 浅红
             tagFg = [UIColor colorWithRed:0.70 green:0.15 blue:0.10 alpha:1.0];
         } else {
@@ -1244,24 +1245,36 @@
 }
 
 // 统一解析场次售卖状态（useSession / refreshPlans 共用）
+// 实测状态：PENDING=暂未开售 / PRE_SALE=预售中(可买) / LACK_OF_TICKET=缺票(已开售无票)
 - (void)applySaleStatus:(NSDictionary *)times {
     NSString *status = times[@"__status"] ?: @"";
     _sessionStatus = status;
 
+    // 开售时间：优先场次级，其次顶层
     NSString *t = times[_sessionId];
-    if (t.length) {
-        _sessionSaleText = [NSString stringWithFormat:@"%@ 开抢", t];
+    if (![t isKindOfClass:[NSString class]] || !t.length) t = times[@"__topDesc"];
+
+    id tms = times[@"__topTime"];
+    double ms = [tms respondsToSelector:@selector(doubleValue)] ? [tms doubleValue] : 0;
+    _saleTimeMs = ms;
+    BOOL future = (ms > 0 && (ms / 1000.0) > [[NSDate date] timeIntervalSince1970]);
+
+    if (future) {
+        _sessionSaleText = [NSString stringWithFormat:@"%@ 开售", t.length ? t : @"待定"];
     } else if ([status isEqualToString:@"PENDING"]) {
-        _sessionSaleText = @"暂未开售";          // 真没开卖
+        _sessionSaleText = @"暂未开售";
+    } else if ([status isEqualToString:@"LACK_OF_TICKET"]) {
+        _sessionSaleText = @"缺票";
     } else if ([status containsString:@"PRE_SALE"]) {
-        _sessionSaleText = @"预售中";            // 预售 = 可购
+        _sessionSaleText = @"预售中";
+    } else if (status.length) {
+        _sessionSaleText = @"已开售";
     } else {
-        BOOL anyStarted = NO;
+        BOOL any = NO;
         for (NSDictionary *pp in _plans) {
-            id st = pp[@"saleStarted"];
-            if (st && [st boolValue]) { anyStarted = YES; break; }
+            if ([pp[@"canBuyCount"] integerValue] > 0) { any = YES; break; }
         }
-        _sessionSaleText = anyStarted ? @"已开售" : @"未开售";
+        _sessionSaleText = any ? @"已开售" : @"缺票";
     }
 }
 
@@ -1617,11 +1630,14 @@
     if (_plans.count == 0) return YES;   // 没拉到票档时不拦
 
     // 判断依据（按优先级）：
-    // 1) showDetailStatus == PENDING  → 暂未开售，真不能买
-    // 2) showDetailStatus == PRE_SALE → 预售中，**可以买**（票务已在售，只是票根后发）
-    // 3) 其他/空                      → 退回到票档 saleStarted
+    // 1) saleTime 在未来          → 还没到下一次开售，一定不能买
+    // 2) status == PENDING        → 暂未开售
+    // 3) status == LACK_OF_TICKET → 已开售但缺票，**放行**（回流模式要盯这种）
+    // 4) status == PRE_SALE / 其他 → 可购
+    if (_saleTimeMs > 0 && (_saleTimeMs / 1000.0) > [[NSDate date] timeIntervalSince1970]) return NO;
     if ([_sessionStatus isEqualToString:@"PENDING"]) return NO;
-    if ([_sessionStatus containsString:@"PRE_SALE"]) return YES;   // 预售 = 可购
+    if ([_sessionStatus isEqualToString:@"LACK_OF_TICKET"]) return YES;   // 缺票也给抢（等回流）
+    if ([_sessionStatus containsString:@"PRE_SALE"]) return YES;          // 预售 = 可购
 
     for (NSDictionary *p in _plans) {
         id st = p[@"saleStarted"];
