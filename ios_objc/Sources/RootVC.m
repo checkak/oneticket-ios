@@ -1652,9 +1652,11 @@
 
 // 未开售时引导设定定时
 - (void)promptUnopenedForReflow:(BOOL)isReflow {
+    BOOL hasTime = ([_sessionSaleText containsString:@"开售"] && ![_sessionSaleText containsString:@"已开售"]);
+    NSString *when = hasTime ? [NSString stringWithFormat:@"\n\n开售时间：%@", _sessionSaleText] : @"";
     NSString *tip = isReflow
-        ? @"该演出还未开售，现在跑回流没有意义（下单会被拒）。建议设为开售前定时启动监控抢票。"
-        : @"该演出还未开售，现在启动会一直下单失败。建议设为开售前定时启动。";
+        ? [NSString stringWithFormat:@"该演出还未开售，现在跑回流没有意义。建议设为开售前定时启动监控抢票。%@", when]
+        : [NSString stringWithFormat:@"该演出还未开售，现在启动会一直下单失败。建议设为开售前定时启动。%@", when];
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"该演出还未开售"
         message:tip preferredStyle:UIAlertControllerStyleAlert];
     [ac addAction:[UIAlertAction actionWithTitle:@"设定定时启动" style:UIAlertActionStyleDefault
