@@ -30,6 +30,9 @@
         [ucc addScriptMessageHandler:self name:@"bridge"];
         cfg.userContentController = ucc;
         _web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 1, 1) configuration:cfg];
+        // 与网页端一致的 UA，避免服务端按客户端类型分流返回不同字段
+        _web.customUserAgent = @"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                               @"(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
         _web.alpha = 0.02;
         _web.userInteractionEnabled = NO;
         _web.navigationDelegate = self;

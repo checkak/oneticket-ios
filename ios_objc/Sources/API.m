@@ -6,7 +6,7 @@ NSString *const GW_MERCHANT = @"6942616f50ef5900011a1d2e";
 NSString *const GW_APPID = @"wx70c418a86bc52a9f";
 NSString *const GW_SITE = @"6a4213e529259500017a12a3";
 NSString *const GW_CITY = @"BL1132";
-NSString *const GW_VER = @"4.71.7";      // H5 实测版本号（WEB 端）
+NSString *const GW_VER = @"4.71.12";     // H5 实测版本号（WEB 端，2026-12 平台已升级）
 
 static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                              @"AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
@@ -61,17 +61,6 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     if (ck.length) self.cookie = ck;
     [self saveAuth];
     return YES;
-}
-
-- (NSArray *)parseArray:(id)j key:(NSString *)key {
-    if (![j isKindOfClass:[NSDictionary class]]) return @[];
-    id d = j[key];
-    if ([d isKindOfClass:[NSArray class]]) return d;
-    if ([d isKindOfClass:[NSDictionary class]]) {
-        id inner = d[@"list"];
-        if ([inner isKindOfClass:[NSArray class]]) return inner;
-    }
-    return @[];
 }
 
 #pragma mark - 全部走 WebBridge（浏览器环境，绕 WAF）
@@ -145,47 +134,62 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
 }
 
 // 开售倒计时：dynamic 接口的 countdownSessionVOS 里带场次级开售时间
+// 开售倒计时：返回
+//   __status   场次售卖状态（PENDING / PRE_SALE / LACK_OF_TICKET ...）
+//   __topDesc  顶层开售时间文本（如 "12.10 17:17"）
+//   __topTime  顶层开售时间戳（毫秒）
+//   <sessionId> 该场次的开售时间文本
 - (void)countdown:(NSString *)showId
        completion:(void (^)(NSDictionary *, NSError *))done {
     NSString *path = [NSString stringWithFormat:@"/cyy_gatewayapi/show/pub/v5/show/%@/dynamic", showId];
-    [[WebBridge shared] get:path params:@{} completion:^(id j, NSString *raw) {
+    // source=FROM_QUICK_ORDER：快速下单场景才会返回 saleTime/saleTimeDesc
+    [[WebBridge shared] get:path params:@{@"source": @"FROM_QUICK_ORDER"}
+                 completion:^(id j, NSString *raw) {
         NSMutableDictionary *out = [NSMutableDictionary dictionary];
         if ([j isKindOfClass:[NSDictionary class]]) {
             NSDictionary *d = j[@"data"];
             if ([d isKindOfClass:[NSDictionary class]]) {
-                // 场次售卖状态：PENDING=暂未开售 / PRE_SALE=预售 / 其他=已开售
+                // 场次售卖状态
                 id st = d[@"showDetailStatus"];
                 if ([st isKindOfClass:[NSString class]] && [st length]) out[@"__status"] = st;
+
+                // 顶层开售时间（三开/多轮放票时只有这里有值）
+                id tdesc = d[@"saleTimeDesc"];
+                id tms = d[@"saleTime"];
+                if ([tdesc isKindOfClass:[NSString class]] && [tdesc length]) out[@"__topDesc"] = tdesc;
+                if ([tms isKindOfClass:[NSNumber class]]) out[@"__topTime"] = tms;
+
+                // 逐场次开售时间（字段名是 saleShowSessionId）
                 NSArray *cds = d[@"countdownSessionVOS"];
                 if ([cds isKindOfClass:[NSArray class]]) {
                     for (NSDictionary *c in cds) {
                         if (![c isKindOfClass:[NSDictionary class]]) continue;
-                        NSString *sid = c[@"bizShowSessionId"] ?: c[@"sessionId"] ?: c[@"showSessionId"];
+                        NSString *sid = c[@"saleShowSessionId"] ?: c[@"bizShowSessionId"]
+                                      ?: c[@"sessionId"] ?: c[@"showSessionId"];
                         if (!sid.length) continue;
-                        // 只认「开售」语义的字段；**绝不回退到 beginDateTime/startTime**
-                        // （那是演出开始时间，当成开售时间会导致定时定到演出当天）
-                        id tv = c[@"saleTime"] ?: c[@"saleStartTime"] ?: c[@"onSaleTime"]
-                              ?: c[@"saleBeginTime"] ?: c[@"beginSaleTime"]
-                              ?: c[@"saleTimeStamp"] ?: c[@"countdownTargetTime"];
-                        double ms = 0;
-                        if ([tv isKindOfClass:[NSNumber class]]) ms = [tv doubleValue];
-                        else if ([tv isKindOfClass:[NSString class]]) ms = [tv doubleValue];
-                        if (ms > 0) {
-                            NSDate *dt = [NSDate dateWithTimeIntervalSince1970:ms / 1000.0];
-                            NSDateFormatter *f = [[NSDateFormatter alloc] init];
-                            f.dateFormat = @"MM-dd HH:mm";
-                            out[sid] = [f stringFromDate:dt];
-                        } else {
-                            NSString *desc = c[@"countdownDesc"] ?: c[@"saleTimeDesc"] ?: c[@"desc"];
-                            if ([desc isKindOfClass:[NSString class]] && desc.length) out[sid] = desc;
+
+                        NSString *desc = c[@"saleTimeDesc"];
+                        if (![desc isKindOfClass:[NSString class]] || !desc.length) {
+                            id tv = c[@"saleTime"];
+                            double ms = [tv respondsToSelector:@selector(doubleValue)] ? [tv doubleValue] : 0;
+                            if (ms > 0) {
+                                NSDate *dt = [NSDate dateWithTimeIntervalSince1970:ms / 1000.0];
+                                NSDateFormatter *f = [[NSDateFormatter alloc] init];
+                                f.dateFormat = @"MM.dd HH:mm";
+                                desc = [f stringFromDate:dt];
+                            }
                         }
+                        if ([desc isKindOfClass:[NSString class]] && desc.length) out[sid] = desc;
                     }
                 }
             }
         }
+        // 诊断用：把原始响应前 300 字符带出去，便于定位「为什么没拿到 saleTime」
+        out[@"__raw"] = (raw.length > (NSUInteger)300) ? [raw substringToIndex:300] : (raw ?: @"");
         done(out, nil);
     }];
 }
+
 
 - (void)seatPlans:(NSString *)showId session:(NSString *)sessionId
        completion:(void (^)(NSArray *, NSError *))done {
@@ -271,8 +275,6 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                 if (nm.length) deliver = nm;
             }
         }
-        NSLog(@"[order] pre_order comments=%@ deliver=%@ ticketId=%@",
-              pd ? (pj[@"comments"] ?: @"") : praw, deliver, ticketId);
 
         // ---------- ② create_order ----------
         NSMutableArray *ticketItems = [NSMutableArray array];
