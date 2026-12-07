@@ -134,6 +134,7 @@
     NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
     [self log:@"今日票来🎫 当前版本 V%@", appVer];
     [self log:@"Author：不愿透露姓名的程同学@2026"];
+    [self log:@"网关 ver=%@  UA=Chrome（模拟网页端）", GW_VER];
 
     // Token 状态延后到拿到账号昵称后再打
     if ([API shared].token.length) {
@@ -1179,10 +1180,11 @@
             if ([t isKindOfClass:[NSString class]] && t.length) {
                 [me log:@"开售时间 %@（状态 %@）", t, times[@"__status"] ?: @"-"];
             } else {
-                [me log:@"未取到开售时间（状态 %@）", times[@"__status"] ?: @"-"];
                 NSString *raw = times[@"__raw"] ?: @"";
+                [me log:@"未取到开售时间（状态 %@，响应 %lu 字符）",
+                     times[@"__status"] ?: @"-", (unsigned long)raw.length];
                 if (raw.length) {
-                    NSString *head = raw.length > 220 ? [raw substringToIndex:220] : raw;
+                    NSString *head = raw.length > 200 ? [raw substringToIndex:200] : raw;
                     [me log:@"动态响应：%@", head];
                 }
             }
