@@ -1180,6 +1180,11 @@
                 [me log:@"开售时间 %@（状态 %@）", t, times[@"__status"] ?: @"-"];
             } else {
                 [me log:@"未取到开售时间（状态 %@）", times[@"__status"] ?: @"-"];
+                NSString *raw = times[@"__raw"] ?: @"";
+                if (raw.length) {
+                    NSString *head = raw.length > 220 ? [raw substringToIndex:220] : raw;
+                    [me log:@"动态响应：%@", head];
+                }
             }
             [me->_table reloadData];
         });
