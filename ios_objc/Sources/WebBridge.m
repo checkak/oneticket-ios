@@ -28,6 +28,22 @@
         WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
         WKUserContentController *ucc = [[WKUserContentController alloc] init];
         [ucc addScriptMessageHandler:self name:@"bridge"];
+        // 关键：页面加载前注入 hook，抓 H5 自己发出的请求里的 ver（自动跟随平台版本）
+        NSString *verJS =
+            @"(function(){"
+            "window.__h5_ver=window.__h5_ver||'';"
+            "function grab(u){try{var m=String(u).match(/[?&]ver=([0-9.]+)/);"
+            "if(m&&m[1]){window.__h5_ver=m[1];}}catch(e){}}"
+            "var of=window.fetch;"
+            "window.fetch=function(i,init){try{grab((i&&i.url)?i.url:i);}catch(e){}"
+            "return of.apply(this,arguments);};"
+            "var oo=XMLHttpRequest.prototype.open;"
+            "XMLHttpRequest.prototype.open=function(m,u){try{grab(u);}catch(e){}"
+            "return oo.apply(this,arguments);};"
+            "})();";
+        [ucc addUserScript:[[WKUserScript alloc] initWithSource:verJS
+                                                  injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                               forMainFrameOnly:NO]];
         cfg.userContentController = ucc;
         _web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 1, 1) configuration:cfg];
         // 与网页端一致的 UA，避免服务端按客户端类型分流返回不同字段
@@ -68,6 +84,23 @@
     for (dispatch_block_t b in jobs) b();
 }
 
+// 读取 H5 页面实际使用的 ver（由注入脚本记录在 window.__h5_ver）
+- (void)detectH5Version {
+    __weak typeof(self) ws = self;
+    [_web evaluateJavaScript:@"window.__h5_ver || ''" completionHandler:^(id r, NSError *e) {
+        if (![r isKindOfClass:[NSString class]]) return;
+        NSString *v = (NSString *)r;
+        if (v.length < 5 || v.length > 12) return;
+        NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+        NSString *old = [d stringForKey:@"h5_ver"];
+        if ([old isEqualToString:v]) return;
+        [d setObject:v forKey:@"h5_ver"];
+        [d synchronize];
+        WebBridge *me = ws; if (!me) return;
+        if (me.onVersionDetected) me.onVersionDetected(v);
+    }];
+}
+
 - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
     _loaded = NO;
 }
@@ -80,7 +113,7 @@
 - (NSString *)queryString:(NSDictionary *)params {
     NSMutableDictionary *q = [@{@"currency": @"CNY", @"lang": @"zh",
                                 @"terminalSrc": @"WEB", @"utcOffset": @"480",
-                                @"ver": GW_VER, @"src": @"WEB"} mutableCopy];
+                                @"ver": [API currentVer], @"src": @"WEB"} mutableCopy];
     if (params.count) [q addEntriesFromDictionary:params];
     NSMutableArray *pairs = [NSMutableArray array];
     for (NSString *k in q) {
@@ -105,11 +138,11 @@
         @"(function(){var u='%@';var tk='%@';"
         "var o=(location.origin||'');"
         "if(o.indexOf('caiyicloud')<0){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR not_on_site '+o});return;}"
-        "fetch(u,{credentials:'include',headers:{'access-token':tk,'src':'WEB','terminal-src':'WEB','utc-offset':'480','ver':'4.71.7'}})"
+        "fetch(u,{credentials:'include',headers:{'access-token':tk,'src':'WEB','terminal-src':'WEB','utc-offset':'480','ver':'%@'}})"
         ".then(function(r){return r.text();})"
         ".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
         ".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
-        url, token];
+        url, token, [API currentVer]];
     [self run:js completion:done];
 }
 
@@ -128,11 +161,11 @@
         @"(function(){var u='%@';var tk='%@';var b='%@';"
         "var o=(location.origin||'');"
         "if(o.indexOf('caiyicloud')<0){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR not_on_site '+o});return;}"
-        "fetch(u,{method:'POST',credentials:'include',headers:{'access-token':tk,'src':'WEB','terminal-src':'WEB','utc-offset':'480','ver':'4.71.7','content-type':'application/json'},body:b})"
+        "fetch(u,{method:'POST',credentials:'include',headers:{'access-token':tk,'src':'WEB','terminal-src':'WEB','utc-offset':'480','ver':'%@','content-type':'application/json'},body:b})"
         ".then(function(r){return r.text();})"
         ".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
         ".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
-        url, token, bodyJSON];
+        url, token, [API currentVer], bodyJSON];
     [self run:js completion:done];
 }
 

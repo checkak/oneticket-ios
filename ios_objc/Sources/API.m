@@ -13,6 +13,11 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
 
 @implementation API
 
++ (NSString *)currentVer {
+    NSString *v = [[NSUserDefaults standardUserDefaults] stringForKey:@"h5_ver"];
+    return (v.length >= 5) ? v : GW_VER;
+}
+
 + (instancetype)shared {
     static API *inst = nil;
     static dispatch_once_t once;

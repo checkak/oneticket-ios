@@ -95,6 +95,15 @@
     [[WebBridge shared] attachTo:self.view];
     [ReflowEngine shared].sink = self;   // 回流引擎日志汇入主页日志
 
+    // H5 自动探测网关版本：探测到新版本时提示一次并自动生效
+    __weak typeof(self) wsV = self;
+    [WebBridge shared].onVersionDetected = ^(NSString *ver) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RootVC *me = wsV; if (!me) return;
+            [me log:@"检测到网关新版本 %@，已自动切换", ver];
+        });
+    };
+
     _scroll = [[UIScrollView alloc] init];
     _scroll.translatesAutoresizingMaskIntoConstraints = NO;
     _scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
@@ -134,7 +143,7 @@
     NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
     [self log:@"今日票来🎫 当前版本 V%@", appVer];
     [self log:@"Author：不愿透露姓名的程同学@2026"];
-    [self log:@"网关 ver=%@  UA=Chrome（模拟网页端）", GW_VER];
+    [self log:@"网关 ver=%@  UA=Chrome（模拟网页端）", [API currentVer]];
 
     // Token 状态延后到拿到账号昵称后再打
     if ([API shared].token.length) {

@@ -17,6 +17,9 @@ extern NSString *const GW_VER;
 
 + (instancetype)shared;
 
+// 当前网关版本：优先用从 H5 自动探测到的值，否则用内置常量
++ (NSString *)currentVer;
+
 - (void)loadAuth;
 - (void)saveAuth;
 - (BOOL)importCurl:(NSString *)text;
