@@ -81,8 +81,9 @@
     _hits = 0;
     _baselineReady = NO;
 
-    [self emit:[NSString stringWithFormat:@"回流监控已启动 间隔 %ldms 阈值 %ld 连抢 %ld 次 观演人 %lu",
-                (long)_intervalMs, (long)_threshold, (long)_retryN, (unsigned long)_audienceIds.count]
+    [self emit:[NSString stringWithFormat:@"回流监控已启动 间隔 %ldms 阈值 %ld 连抢 %ld 次 盯 %lu 档 观演人 %lu",
+                (long)_intervalMs, (long)_threshold, (long)_retryN,
+                (unsigned long)(_planIds.count ? _planIds.count : 0), (unsigned long)_audienceIds.count]
           kind:1];
     if (self.onUpdate) self.onUpdate();
 
@@ -100,6 +101,18 @@
 }
 
 #pragma mark - 轮询
+// 只盯用户勾选的票档（按点击顺序）；没勾则扫全部
+- (NSArray *)orderedCandidates:(NSArray *)items {
+    if (_planIds.count == 0) return items;
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSString *want in _planIds) {
+        for (NSDictionary *p in items) {
+            if ([p[@"seatPlanId"] isEqualToString:want]) { [out addObject:p]; break; }
+        }
+    }
+    return out;
+}
+
 - (void)tick {
     __weak typeof(self) ws = self;
     [[API shared] seatPlans:_showId session:_sessionId completion:^(NSArray *items, NSError *err) {
@@ -126,7 +139,7 @@
                 return;
             }
 
-            for (NSDictionary *p in items) {
+            for (NSDictionary *p in [me orderedCandidates:items]) {
                 NSString *pid = p[@"seatPlanId"];
                 NSInteger cnt = [p[@"canBuyCount"] integerValue];
                 BOOL stop = [p[@"isStopSale"] boolValue];

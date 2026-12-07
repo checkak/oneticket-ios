@@ -1570,6 +1570,10 @@
         [self log:@"请先勾选观演人，再启动回流模式"];
         return;
     }
+    if (_selectedPlans.count == 0) {
+        [self log:@"请先勾选票档，再启动回流模式"];
+        return;
+    }
     if (![self anyPlanOnSale]) {
         [self log:@"该演出暂未开售，跑回流没有意义"];
         [self promptUnopenedForReflow:YES];
@@ -1587,6 +1591,7 @@
         eng.showId = _showId;
         eng.sessionId = _sessionId;
         eng.audienceIds = [_pickedAud allObjects] ?: @[];
+        eng.planIds = [_selectedPlans copy];
     }
     ReflowVC *vc = [[ReflowVC alloc] init];
     vc.showId = _showId;
@@ -1607,10 +1612,26 @@
         if (fpid.length && [pp[@"seatPlanId"] isEqualToString:fpid]) { sp = pp; break; }
     }
     if (!sp && _plans.count) sp = _plans.firstObject;
-    vc.planText = [NSString stringWithFormat:@"%@ %.0f ×%ld",
-                   sp[@"seatPlanName"] ?: @"-",
-                   [sp[@"originalPrice"] doubleValue],
-                   (long)MAX((NSInteger)_pickedAud.count, 1)];
+    NSMutableArray *nameList = [NSMutableArray array];
+    for (NSUInteger i = 0; i < _selectedPlans.count; i++) {
+        NSString *pid = _selectedPlans[i];
+        for (NSDictionary *pp in _plans) {
+            if ([pp[@"seatPlanId"] isEqualToString:pid]) {
+                [nameList addObject:[NSString stringWithFormat:@"%lu %@",
+                                     (unsigned long)(i + 1), pp[@"seatPlanName"] ?: @""]];
+                break;
+            }
+        }
+    }
+    if (nameList.count) {
+        vc.planText = [NSString stringWithFormat:@"盯 %lu 档：%@",
+                       (unsigned long)nameList.count, [nameList componentsJoinedByString:@" → "]];
+    } else {
+        vc.planText = [NSString stringWithFormat:@"%@ %.0f ×%ld",
+                       sp[@"seatPlanName"] ?: @"-",
+                       [sp[@"originalPrice"] doubleValue],
+                       (long)MAX((NSInteger)_pickedAud.count, 1)];
+    }
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
     if (@available(iOS 15.0, *)) {
