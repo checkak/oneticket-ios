@@ -1175,8 +1175,12 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             RootVC *me = ws; if (!me || !me->_sessionId) return;
             [me applySaleStatus:times];
-            NSString *t = times[me->_sessionId];
-            if (t.length) [me log:@"开抢时间 %@", t];
+            NSString *t = times[me->_sessionId] ?: times[@"__topDesc"];
+            if ([t isKindOfClass:[NSString class]] && t.length) {
+                [me log:@"开售时间 %@（状态 %@）", t, times[@"__status"] ?: @"-"];
+            } else {
+                [me log:@"未取到开售时间（状态 %@）", times[@"__status"] ?: @"-"];
+            }
             [me->_table reloadData];
         });
     }];
