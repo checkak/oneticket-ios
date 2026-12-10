@@ -298,9 +298,10 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         }
 
         // pre_order 失败就别再发 create_order（省一次请求 + 拿到真实错误）
-        NSInteger pcode = pd ? [pd[@"statusCode"] integerValue] : -1;
+        NSInteger pcode = [pj isKindOfClass:[NSDictionary class]]
+                           ? [pj[@"statusCode"] integerValue] : -1;
         if (pcode != 200) {
-            done(pd, pcode, praw ?: @"");
+            done((id)pj, pcode, praw ?: @"");
             return;
         }
 
