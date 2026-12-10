@@ -1925,7 +1925,8 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             RootVC *me = ws; if (!me) return;
             me->_submitting = NO;
-            NSInteger biz = json ? [json[@"statusCode"] integerValue] : -1;
+            NSInteger biz = json ? [json[@"statusCode"] integerValue] : code;
+            if (biz == 0) biz = code;
             NSString *cm = json[@"comments"] ?: @"";
 
             // 成功
@@ -1974,8 +1975,8 @@
             NSString *why = cm.length ? cm : @"失败";
             [me log:@"✗ %@（码 %ld），%.2fs 后同档重试", why, (long)biz, gap];
             // 码 -1 / 0 说明响应异常，把原文打出来便于定位
-            if ((biz == -1 || biz == 0) && raw.length) {
-                NSString *snip = raw.length > 160 ? [raw substringToIndex:160] : raw;
+            if (raw.length) {
+                NSString *snip = raw.length > 420 ? [raw substringToIndex:420] : raw;
                 [me log:@"返回：%@", snip];
             }
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(gap * NSEC_PER_SEC)),
