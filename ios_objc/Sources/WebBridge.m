@@ -166,7 +166,18 @@
         ".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
         ".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
         url, token, [API currentVer], bodyJSON];
-    [self run:js completion:done];
+    __weak typeof(self) wsP = self;
+    [self run:js completion:^(id j, NSString *raw) {
+        WebBridge *me = wsP; if (!me) return;
+        if (j == nil) {
+            // 请求失败：把实际发出去的 URL / BODY / 服务端原文一并带出
+            NSString *diag = [NSString stringWithFormat:@"URLOK[%@]\nBODY[%@]\nRAW[%@]",
+                              url, bodyJSON, raw ?: @""];
+            done(nil, diag);
+        } else {
+            done(j, raw);
+        }
+    }];
 }
 
 - (void)run:(NSString *)jsJson completion:(void (^)(id, NSString *))done {
