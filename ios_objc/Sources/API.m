@@ -281,6 +281,13 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
             }
         }
 
+        // pre_order 失败就别再发 create_order（省一次请求 + 拿到真实错误）
+        NSInteger pcode = pd ? [pd[@"statusCode"] integerValue] : -1;
+        if (pcode != 200) {
+            done(pd, pcode, praw ?: @"");
+            return;
+        }
+
         // ---------- ② create_order ----------
         NSMutableArray *ticketItems = [NSMutableArray array];
         for (NSString *aid in auds) {
@@ -312,7 +319,9 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                           params:@{} body:body
                       completion:^(id j, NSString *raw) {
             NSDictionary *d = [j isKindOfClass:[NSDictionary class]] ? j : nil;
-            done(d, d ? 200 : 0, raw ?: @"");
+            NSInteger c = d ? [d[@"statusCode"] integerValue] : 0;
+            if (d && c == 0) c = 200;
+            done(d, c, raw ?: @"");
         }];
     }];
 }

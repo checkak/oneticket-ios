@@ -1971,8 +1971,13 @@
 
             // 其他失败 → 同档重试（0.6s ± 200ms 抖动）
             double gap = me->_attemptGap + ((double)(arc4random_uniform(401)) - 200.0) / 1000.0;
-            [me log:@"✗ %@（业务码 %ld），%.2fs 后同档重试",
-                 cm.length ? cm : @"失败", (long)biz, gap];
+            NSString *why = cm.length ? cm : @"失败";
+            [me log:@"✗ %@（码 %ld），%.2fs 后同档重试", why, (long)biz, gap];
+            // 码 -1 / 0 说明响应异常，把原文打出来便于定位
+            if ((biz == -1 || biz == 0) && raw.length) {
+                NSString *snip = raw.length > 160 ? [raw substringToIndex:160] : raw;
+                [me log:@"返回：%@", snip];
+            }
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(gap * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
                 RootVC *m2 = ws; if (!m2) return;
