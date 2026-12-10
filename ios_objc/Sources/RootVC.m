@@ -143,7 +143,13 @@
     NSString *appVer = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
     [self log:@"今日票来🎫 当前版本 V%@", appVer];
     [self log:@"Author：不愿透露姓名的程同学@2026"];
-    [self log:@"网关 ver=%@  UA=Chrome（模拟网页端）", [API currentVer]];
+    NSString *cv = [API currentVer];
+    NSString *rawv = [API cachedVerRaw];
+    if ([rawv isEqualToString:cv] || [rawv isEqualToString:@"(空)"]) {
+        [self log:@"网关 ver=%@  UA=Chrome（模拟网页端）", cv];
+    } else {
+        [self log:@"网关 ver=%@（缓存 %@ 已拒绝）", cv, rawv];
+    }
 
     // Token 状态延后到拿到账号昵称后再打
     if ([API shared].token.length) {
@@ -1427,6 +1433,11 @@
         handler:^(UIAlertAction *a) { [self openWebLogin]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"粘贴账号数据" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) { [self askPasteLogin]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"重置网关版本" style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *a) {
+        [API resetCachedVer];
+        [self log:@"网关版本已重置为 %@", [API currentVer]];
+    }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"导出当前数据" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *a) { [self exportToken]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];

@@ -15,7 +15,23 @@ static NSString *const kUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
 
 + (NSString *)currentVer {
     NSString *v = [[NSUserDefaults standardUserDefaults] stringForKey:@"h5_ver"];
-    return (v.length >= 5) ? v : GW_VER;
+    // 严格校验：必须是 4.x.y 形式（H5 里有些内部接口用 ver=1.0.0，会被误抓）
+    if (v.length >= 5 && v.length <= 12 && [v hasPrefix:@"4."]) {
+        NSArray *parts = [v componentsSeparatedByString:@"."];
+        if (parts.count == 3) return v;
+    }
+    return GW_VER;
+}
+
+// 探测到的原始缓存值（诊断用，可能是脏值）
++ (NSString *)cachedVerRaw {
+    return [[NSUserDefaults standardUserDefaults] stringForKey:@"h5_ver"] ?: @"(空)";
+}
+
+// 清掉自动探测的版本缓存，回到内置值
++ (void)resetCachedVer {
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"h5_ver"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
 + (instancetype)shared {

@@ -32,7 +32,7 @@
         NSString *verJS =
             @"(function(){"
             "window.__h5_ver=window.__h5_ver||'';"
-            "function grab(u){try{var m=String(u).match(/[?&]ver=([0-9.]+)/);"
+            "function grab(u){try{var m=String(u).match(/[?&]ver=(4\.[0-9]+\.[0-9]+)/);"
             "if(m&&m[1]){window.__h5_ver=m[1];}}catch(e){}}"
             "var of=window.fetch;"
             "window.fetch=function(i,init){try{grab((i&&i.url)?i.url:i);}catch(e){}"

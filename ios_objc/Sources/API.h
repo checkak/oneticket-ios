@@ -19,6 +19,8 @@ extern NSString *const GW_VER;
 
 // 当前网关版本：优先用从 H5 自动探测到的值，否则用内置常量
 + (NSString *)currentVer;
++ (NSString *)cachedVerRaw;
++ (void)resetCachedVer;
 
 - (void)loadAuth;
 - (void)saveAuth;
