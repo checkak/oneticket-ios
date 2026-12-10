@@ -116,7 +116,7 @@
     }];
 }
 
-- (void)webView:(WKWebView *)webView didFailNavigation:- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
     _loaded = NO;
 }
 
