@@ -165,7 +165,7 @@
         ".then(function(r){return r.text();})"
         ".then(function(t){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:t});})"
         ".catch(function(e){window.webkit.messageHandlers.bridge.postMessage({k:'__CB__',t:'ERR '+e});});})();",
-        url, token, [API currentVer], bodyJSON];
+        url, token, bodyJSON, [API currentVer]];
     __weak typeof(self) wsP = self;
     [self run:js completion:^(id j, NSString *raw) {
         WebBridge *me = wsP; if (!me) return;
