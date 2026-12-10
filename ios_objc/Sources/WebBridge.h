@@ -8,7 +8,10 @@
 + (instancetype)shared;
 
 // 探测到 H5 实际使用的网关版本时回调（用于日志提示）
-@property (nonatomic, copy) void (^onVersionDetected)(NSString *ver);
+// 探测到版本：newVer 新值 / oldVer 切换前的值
+@property (nonatomic, copy) void (^onVersionDetected)(NSString *newVer, NSString *oldVer);
+// 4 次探测都拿不到版本时的回调
+@property (nonatomic, copy) void (^onVersionProbeFailed)(NSString *currentVer);
 
 - (void)attachTo:(UIView *)host;
 - (void)loadHome;

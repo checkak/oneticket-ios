@@ -85,23 +85,38 @@
 }
 
 // 读取 H5 页面实际使用的 ver（由注入脚本记录在 window.__h5_ver）
-- (void)detectH5Version {
+// 固定间隔 2 秒探测 4 次（只读本地变量，不发请求，无风控影响）
+- (void)detectH5VersionAttempt:(NSInteger)attempt {
     __weak typeof(self) ws = self;
     [_web evaluateJavaScript:@"window.__h5_ver || ''" completionHandler:^(id r, NSError *e) {
-        if (![r isKindOfClass:[NSString class]]) return;
-        NSString *v = (NSString *)r;
-        if (v.length < 5 || v.length > 12) return;
-        NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-        NSString *old = [d stringForKey:@"h5_ver"];
-        if ([old isEqualToString:v]) return;
-        [d setObject:v forKey:@"h5_ver"];
-        [d synchronize];
         WebBridge *me = ws; if (!me) return;
-        if (me.onVersionDetected) me.onVersionDetected(v);
+        NSString *v = [r isKindOfClass:[NSString class]] ? (NSString *)r : @"";
+        BOOL valid = (v.length >= 5 && v.length <= 12 && [v hasPrefix:@"4."]);
+        if (valid) {
+            NSArray *parts = [v componentsSeparatedByString:@"."];
+            valid = (parts.count == 3);
+        }
+        if (valid) {
+            NSString *before = [API currentVer];       // 切换前的有效值
+            NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+            [d setObject:v forKey:@"h5_ver"];
+            [d synchronize];
+            if (me.onVersionDetected) me.onVersionDetected(v, before);
+            return;
+        }
+        if (attempt < 4) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                WebBridge *m2 = ws; if (!m2) return;
+                [m2 detectH5VersionAttempt:attempt + 1];
+            });
+        } else {
+            if (me.onVersionProbeFailed) me.onVersionProbeFailed([API currentVer]);
+        }
     }];
 }
 
-- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+- (void)webView:(WKWebView *)webView didFailNavigation:- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
     _loaded = NO;
 }
 

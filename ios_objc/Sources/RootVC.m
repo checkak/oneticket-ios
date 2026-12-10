@@ -97,10 +97,20 @@
 
     // H5 自动探测网关版本：探测到新版本时提示一次并自动生效
     __weak typeof(self) wsV = self;
-    [WebBridge shared].onVersionDetected = ^(NSString *ver) {
+    [WebBridge shared].onVersionDetected = ^(NSString *newVer, NSString *oldVer) {
         dispatch_async(dispatch_get_main_queue(), ^{
             RootVC *me = wsV; if (!me) return;
-            [me log:@"检测到网关新版本 %@，已自动切换", ver];
+            if ([newVer isEqualToString:oldVer]) {
+                [me log:@"网关没有发生变化，继续使用 %@", newVer];
+            } else {
+                [me log:@"探测到网关新版本 %@，已切换，老网关 %@", newVer, oldVer];
+            }
+        });
+    };
+    [WebBridge shared].onVersionProbeFailed = ^(NSString *curVer) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            RootVC *me = wsV; if (!me) return;
+            [me log:@"网关版本探测失败（H5 未产生请求），继续使用 %@", curVer];
         });
     };
 
