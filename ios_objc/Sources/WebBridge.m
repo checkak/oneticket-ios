@@ -79,6 +79,13 @@
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
     _loaded = YES;
+    // 页面加载完成后启动网关版本探测（固定 2 秒间隔，最多 4 次）
+    __weak typeof(self) ws0 = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        WebBridge *m0 = ws0; if (!m0) return;
+        [m0 detectH5VersionAttempt:1];
+    });
     NSArray *jobs = [_pending copy];
     [_pending removeAllObjects];
     for (dispatch_block_t b in jobs) b();
